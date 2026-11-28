@@ -81,6 +81,14 @@ main{max-width:820px;margin:auto;padding:0 max(5vw,16px)}
 .upd{height:36px;padding:0 12px;border-radius:99px;border:1px solid #3a4048;background:linear-gradient(180deg,#2b3037,#1c1f24);font-size:13px;font-weight:600;flex:none}
 .new{display:inline-block;font-size:11px;font-weight:700;padding:1px 7px;border-radius:99px;margin-right:6px;background:var(--acc);color:#fff;vertical-align:1px}
 .badge{display:inline-grid;place-items:center;min-width:20px;height:20px;padding:0 6px;border-radius:99px;background:var(--acc);color:#fff;font-size:11px;font-weight:700;margin-left:6px}
+.hq{display:flex;flex-wrap:wrap;gap:8px}
+.hq span{display:inline-flex;align-items:center;height:38px;border-radius:99px;border:1px solid #3a4048;background:linear-gradient(180deg,#2b3037,#1c1f24)}
+.hq button{height:38px;padding:0 6px 0 14px;font-size:14px}
+.hq button+button{padding:0 12px 0 6px;color:var(--mute);font-size:16px}
+.clr{height:40px;padding:0 14px;border-radius:99px;border:1px solid #4a2522;color:#f3a29b;font-size:13px;font-weight:600;margin:10px 8px 0 0}
+.clr.sure{background:var(--acc);color:#fff;border-color:var(--acc)}
+.hday{font-size:12px;color:var(--mute);margin:12px 0 4px;font-weight:600}
+.hat{font-size:12px;color:var(--mute);font-variant-numeric:tabular-nums;margin-right:8px}
 .artist{position:relative}
 .arb{width:100%;text-align:center;font-size:13px;font-weight:600;line-height:1.25}
 .ah{position:absolute;top:0;right:2px;width:34px;height:34px;border-radius:50%;background:rgba(18,20,23,.88);border:1px solid #3a4048;display:grid;place-items:center;box-shadow:0 2px 8px rgba(0,0,0,.4)}
@@ -173,6 +181,7 @@ main{max-width:820px;margin:auto;padding:0 max(5vw,16px)}
     <button data-s="set" aria-pressed="false">Sesiones DJ</button>
     <button data-s="live" aria-pressed="false">Directos</button>
     <button data-s="fav" aria-pressed="false">♥ Favoritas<span id="nbadge"></span></button>
+    <button data-s="hist" aria-pressed="false">Historial</button>
   </div>
   <div class="sort" id="sort" aria-label="Ordenar">
     <span>Ordenar:</span>
@@ -362,7 +371,7 @@ let curQ='';
 async function run(raw){
  raw=raw.trim();if(!raw){render();return}
  const P=parse(raw);
- if(type==='fav')setType(P.t||'all');
+ if(type==='fav'||type==='hist')setType(P.t||'all');
  else if(P.t&&type!==P.t){setType(P.t);toast(P.t==='live'?`Busco directos de “${P.q}”`:`Busco sesiones de “${P.q}”`)}
  const q=P.q;curQ=q;
  curArtist=null;lastQ=raw;store.set('mm_last',raw);addHist(raw);errs={};items=[];artists=[];canon='';shown=50;
@@ -398,6 +407,7 @@ let curTitle;
 function render(title){
  curTitle=title;
  const m=$('m');
+ if(type==='hist'&&!title){m.innerHTML=histHTML();bindHist(m);bindRows();return}
  if(type==='fav'&&!title){
   view=sorted(favs);
   m.innerHTML=newsHTML()+(favArt.length?`<div class="sec">Tus artistas <small>${favArt.length}</small></div>${artistCards(favArt)}`:'')
@@ -471,7 +481,7 @@ function bindRows(){
  m.querySelectorAll('[data-play]').forEach(b=>b.onclick=()=>{queue=list.slice();playAt(+b.dataset.play)});
  m.querySelectorAll('[data-fav]').forEach(b=>b.onclick=()=>{const t=list[+b.dataset.fav];
   if(isFav(t)){favs=favs.filter(f=>f.key!==t.key);toast('Quitada de favoritas')}else{favs.unshift({...t});toast('Guardada en favoritas')}
-  store.set('mm_favs',favs);b.classList.toggle('fav',isFav(t));if(type==='fav')render()});
+  store.set('mm_favs',favs);b.classList.toggle('fav',isFav(t));if(type==='fav'&&!curTitle)render()});
  m.querySelectorAll('[data-dl]').forEach(b=>b.onclick=()=>download(list[+b.dataset.dl],b))}
 
 async function download(t,btn){
@@ -519,7 +529,7 @@ async function playAt(i){
   showNow({...t,artist:'Cargando el concierto…'});
   try{const tr=await iaTracks(t);queue.splice(i,1,...tr);t=tr[0];toast(`Concierto con ${tr.length} pistas en cola`)}
   catch{toast('Este directo no tiene audio; paso al siguiente');return playAt(i+1)}}
- showNow(t);
+ showNow(t);addPlay(t);
  if(t.s==='mc'){
   au.pause();pl.classList.add('mc','play');full.classList.add('mc');
   const w=`https://player-widget.mixcloud.com/widget/iframe/?hide_cover=1&light=0&autoplay=1&feed=${encodeURIComponent(t.mc)}`;
@@ -561,7 +571,7 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden){setIcon()
 
 /* ---- Sugerencias mientras escribes (aunque esté mal escrito) ---- */
 let hist=store.get('mm_hist',[]);
-function addHist(q){q=q.trim();if(!q)return;hist=[q,...hist.filter(x=>norm(x)!==norm(q))].slice(0,15);store.set('mm_hist',hist)}
+function addHist(q){q=q.trim();if(!q)return;hist=[q,...hist.filter(x=>norm(x)!==norm(q))].slice(0,50);store.set('mm_hist',hist)}
 function levFull(a,b){return lev(a,b,Math.max(a.length,b.length))}
 function closeness(name,q){const a=norm(name),b=norm(q);if(!a||!b)return 0;if(a.startsWith(b))return 1.2;if(a.includes(b))return 1;
  const A=a.replace(/ /g,''),B=b.replace(/ /g,'');const pre=A.slice(0,Math.max(B.length,1));
@@ -668,8 +678,31 @@ function bindNews(m){
  m.querySelectorAll('[data-nw]').forEach(b=>b.onclick=()=>playRelease(news.items[+b.dataset.nw]))}
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshNews(false)});
 
+
+/* ---- Historial de escucha (se guarda en el móvil) ---- */
+let playHist=store.get('mm_play',[]);
+function addPlay(t){if(!t||!t.title)return;const {sc,k,...c}=t;playHist=[{...c,at:Date.now()},...playHist.filter(x=>x.key!==t.key)].slice(0,300);store.set('mm_play',playHist)}
+function dayLabel(ts){const d=new Date(ts),n=new Date();const a=new Date(n.getFullYear(),n.getMonth(),n.getDate()),b=new Date(d.getFullYear(),d.getMonth(),d.getDate());const diff=Math.round((a-b)/864e5);
+ return diff===0?'Hoy':diff===1?'Ayer':d.toLocaleDateString('es-ES',{weekday:'long',day:'numeric',month:'long'})}
+function histHTML(){
+ view=playHist;let h='',lastDay='';
+ h+=`<div class="sec">Búsquedas recientes <small>${hist.length}</small></div>`+(hist.length?`<div class="hq">${hist.slice(0,30).map((x,i)=>`<span><button data-hq="${i}">${esc(x)}</button><button data-hx="${i}" aria-label="Borrar ${esc(x)}">×</button></span>`).join('')}</div>`:'<p class="note" style="margin:0">Aún no has buscado nada.</p>');
+ h+=`<div class="sec">Escuchado recientemente <small>${playHist.length}</small></div>`;
+ if(!playHist.length)h+='<p class="note" style="margin:0">Cuando escuches algo, aparecerá aquí.</p>';
+ else h+=playHist.map((t,i)=>{const d=dayLabel(t.at);const head=d!==lastDay?`<div class="hday">${esc(d[0].toUpperCase()+d.slice(1))}</div>`:'';lastDay=d;
+  return head+rowHTML(t,i).replace('<span class="dur">',`<span class="hat">${new Date(t.at).toLocaleTimeString('es-ES',{hour:'2-digit',minute:'2-digit'})}</span><span class="dur">`)}).join('');
+ h+=`<div>${playHist.length?'<button class="clr" data-clr="play">Borrar historial de escucha</button>':''}${hist.length?'<button class="clr" data-clr="search">Borrar búsquedas</button>':''}</div>`;
+ return h}
+function bindHist(m){
+ m.querySelectorAll('[data-hq]').forEach(b=>b.onclick=()=>{const v=hist[+b.dataset.hq];$('q').value=v;setType('all');run(v)});
+ m.querySelectorAll('[data-hx]').forEach(b=>b.onclick=()=>{hist.splice(+b.dataset.hx,1);store.set('mm_hist',hist);render()});
+ m.querySelectorAll('[data-clr]').forEach(b=>b.onclick=()=>{
+  if(!b.classList.contains('sure')){b.classList.add('sure');b.dataset.t=b.textContent;b.textContent='¿Seguro? Toca otra vez';setTimeout(()=>{if(b.isConnected){b.classList.remove('sure');b.textContent=b.dataset.t}},4000);return}
+  if(b.dataset.clr==='play'){playHist=[];store.set('mm_play',playHist);toast('Historial de escucha borrado')}else{hist=[];store.set('mm_hist',hist);toast('Búsquedas borradas')}
+  render()})}
+
 function setType(s){type=s;document.querySelectorAll('#chips button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.s===s))}
-$('chips').onclick=e=>{const b=e.target.closest('button');if(!b)return;setType(b.dataset.s);if(type==='fav'||!lastQ)render();else run(lastQ)};
+$('chips').onclick=e=>{const b=e.target.closest('button');if(!b)return;setType(b.dataset.s);if(type==='fav'||type==='hist'||!lastQ)render();else run(lastQ)};
 sortBy=store.get('mm_sort','new');document.querySelectorAll('#sort button').forEach(x=>x.setAttribute('aria-pressed',x.dataset.o===sortBy));
 $('sort').onclick=e=>{const b=e.target.closest('button');if(!b)return;sortBy=b.dataset.o;store.set('mm_sort',sortBy);document.querySelectorAll('#sort button').forEach(x=>x.setAttribute('aria-pressed',x===b));shown=50;render(curTitle)};
 $('f').onsubmit=e=>{e.preventDefault();hideSugs();$('q').blur();run($('q').value)};
