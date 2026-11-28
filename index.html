@@ -75,6 +75,17 @@ main{max-width:820px;margin:auto;padding:0 max(5vw,16px)}
 .sort span{flex:none}
 .sort button{flex:none;height:34px;padding:0 11px;border-radius:99px;font-size:13px;font-weight:500;color:var(--mute)}
 .sort button[aria-pressed=true]{color:var(--acc);background:var(--acc2);font-weight:600}
+.artist{position:relative}
+.arb{width:100%;text-align:center;font-size:13px;font-weight:600;line-height:1.25}
+.ah{position:absolute;top:0;right:2px;width:34px;height:34px;border-radius:50%;background:rgba(18,20,23,.88);border:1px solid #3a4048;display:grid;place-items:center;box-shadow:0 2px 8px rgba(0,0,0,.4)}
+.ah svg{width:17px;height:17px}
+.ah.on svg,.fab.on svg{fill:var(--acc);stroke:var(--acc)}
+.fab{display:inline-flex;align-items:center;gap:8px;height:44px;padding:0 16px;border-radius:99px;border:1px solid #3a4048;background:linear-gradient(180deg,#2b3037,#1c1f24);font-weight:600;font-size:14px;margin:6px 0 4px}
+.fab svg{width:18px;height:18px}
+.arhead{display:flex;align-items:center;gap:14px;margin:12px 0 2px}
+.arhead img,.arhead .av{width:72px;height:72px;border-radius:50%;object-fit:cover;flex:none}
+.arhead .av{background:var(--acc2);color:var(--acc);display:grid;place-items:center;font:800 28px Archivo,sans-serif}
+.arhead h2{font:800 24px/1.1 Archivo,sans-serif;margin:0 0 2px}
 .artist img{width:84px;height:84px;margin:0 auto 6px;border-radius:50%;object-fit:cover;display:block;outline:1px solid rgba(0,0,0,.1);outline-offset:-1px}
 .canon{font-size:14px;color:var(--mute);margin:12px 0 0}.canon b{color:var(--ink)}
 .vm{width:100%;height:48px;border-radius:var(--r);border:1px solid var(--line);background:var(--card);font-weight:600;margin-top:10px}
@@ -219,6 +230,13 @@ const PRI={au:4,ia:3,mc:3,dz:2,it:1};
 let type='all',sortBy='new',lastQ='',canon='',items=[],artists=[],queue=[],qi=-1,errs={},shown=50;
 const store={get(k,d){try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
 let favs=store.get('mm_favs',[]);
+let favArt=store.get('mm_favArt',[]),curArtist=null,artFromFav=false;
+const isFavArt=a=>favArt.some(x=>norm(x.name)===norm(a.name));
+function toggleFavArt(a){if(isFavArt(a)){favArt=favArt.filter(x=>norm(x.name)!==norm(a.name));toast(`${a.name} quitado de tus artistas`)}else{favArt.unshift({name:a.name,img:a.img||'',dz:a.dz||null,it:a.it||null});toast(`${a.name} guardado en tus artistas`)}store.set('mm_favArt',favArt)}
+const artistCards=list=>`<div class="artists">${list.map((a,i)=>`<div class="artist"><button class="arb" data-ar="${i}">${a.img?`<img src="${esc(a.img)}" alt="" loading="lazy">`:`<div class="av">${esc(a.name[0]||'?')}</div>`}${esc(a.name)}</button><button class="ah${isFavArt(a)?' on':''}" data-fa="${i}" aria-label="${isFavArt(a)?'Quitar de':'Guardar en'} artistas favoritos">${ICON.heart}</button></div>`).join('')}</div>`;
+function bindArtists(m,list,fromFav){
+ m.querySelectorAll('[data-ar]').forEach(b=>b.onclick=()=>openArtist(list[+b.dataset.ar],fromFav));
+ m.querySelectorAll('[data-fa]').forEach(b=>b.onclick=()=>{const a=list[+b.dataset.fa];toggleFavArt(a);const on=isFavArt(a);b.classList.toggle('on',on);b.setAttribute('aria-label',(on?'Quitar de':'Guardar en')+' artistas favoritos');if(type==='fav'&&!curTitle)render()})}
 const isFav=t=>favs.some(f=>f.key===t.key);
 function toast(t){const e=$('toast');e.textContent=t;e.classList.add('v');clearTimeout(toast.h);toast.h=setTimeout(()=>e.classList.remove('v'),2600)}
 
@@ -341,7 +359,7 @@ async function run(raw){
  if(type==='fav')setType(P.t||'all');
  else if(P.t&&type!==P.t){setType(P.t);toast(P.t==='live'?`Busco directos de “${P.q}”`:`Busco sesiones de “${P.q}”`)}
  const q=P.q;curQ=q;
- lastQ=raw;store.set('mm_last',raw);addHist(raw);errs={};items=[];artists=[];canon='';shown=50;
+ curArtist=null;lastQ=raw;store.set('mm_last',raw);addHist(raw);errs={};items=[];artists=[];canon='';shown=50;
  $('m').innerHTML='<div class="sec">Buscando en 5 sitios…</div>'+'<div class="sk"></div>'.repeat(6);
  const r=await resolveArtists(q);artists=r.list;canon=r.canon;
  const jobs=plan(type,q,canon,artists[0]);
@@ -374,12 +392,13 @@ let curTitle;
 function render(title){
  curTitle=title;
  const m=$('m');
- if(type==='fav'){
+ if(type==='fav'&&!title){
   view=sorted(favs);
-  m.innerHTML=favs.length?`<div class="sec">Tus favoritas <small>${favs.length}</small></div><div class="list">${view.map(rowHTML).join('')}</div>`
-   :'<div class="empty"><b>Aún no tienes favoritas</b>Pulsa el corazón en cualquier canción o sesión para guardarla aquí.</div>';
-  bindRows();return}
- if(!lastQ){
+  m.innerHTML=(favArt.length?`<div class="sec">Tus artistas <small>${favArt.length}</small></div>${artistCards(favArt)}`:'')
+   +(favs.length?`<div class="sec">Tus canciones y sesiones <small>${favs.length}</small></div><div class="list">${view.map(rowHTML).join('')}</div>`:'')
+   +(!favArt.length&&!favs.length?'<div class="empty"><b>Aún no tienes favoritos</b>Pulsa el corazón en un artista, una canción o una sesión para guardarlo aquí.</div>':'');
+  bindArtists(m,favArt,true);bindRows();return}
+ if(!lastQ&&!title){
   m.innerHTML=`<div class="empty"><b>¿Qué te apetece escuchar?</b>Busca un artista, un DJ o una canción y elige si quieres canciones, sesiones o directos. Puedes añadir “en directo” o “sesión”, y no pasa nada si lo escribes sin tildes o con alguna errata.
   <div class="sug">${['Rosalía','Estopa en directo','Queen live','Grateful Dead','Charlotte de Witte sesión','rosalia'].map(s=>`<button data-q="${esc(s)}">${esc(s)}</button>`).join('')}</div></div>`+notes();
   m.querySelectorAll('[data-q]').forEach(b=>b.onclick=()=>{$('q').value=b.dataset.q;run(b.dataset.q)});return}
@@ -387,11 +406,12 @@ function render(title){
  let h='';
  if(canon&&norm(canon)!==norm(curQ)&&!title)h+=`<p class="canon">Mostrando resultados de <b>${esc(canon)}</b></p>`;
  for(const s in errs)h+=`<div class="err">No he podido conectar con ${NAMES[s]}.<button data-retry>Reintentar</button></div>`;
- if(artists.length&&!title)h+=`<div class="sec">Artistas</div><div class="artists">${artists.map((a,i)=>`<button class="artist" data-ar="${i}">${a.img?`<img src="${esc(a.img)}" alt="" loading="lazy">`:`<div class="av">${esc(a.name[0]||'?')}</div>`}${esc(a.name)}</button>`).join('')}</div>`;
+ if(artists.length&&!title)h+=`<div class="sec">Artistas</div>${artistCards(artists)}`;
+ if(title&&curArtist){const a=curArtist,on=isFavArt(a);h+=`<div class="arhead">${a.img?`<img src="${esc(a.img)}" alt="">`:`<div class="av">${esc(a.name[0]||'?')}</div>`}<div><h2>${esc(a.name)}</h2><button class="fab${on?' on':''}" id="favArt">${ICON.heart} ${on?'En tus artistas':'Guardar artista'}</button></div></div>`}
  const cnt={};view.forEach(t=>cnt[t.s]=(cnt[t.s]||0)+1);
  const src=Object.entries(cnt).map(([k,v])=>`${NAMES[k]} ${v}`).join(' · ');
  if(view.length){
-  h+=`<p class="cnt"><b>${view.length}</b> resultados que coinciden con “${esc(curQ)}”</p>${title?'':`<div class="note" style="margin:2px 0 0">${esc(src)}</div>`}`;
+  h+=title?`<p class="cnt"><b>${view.length}</b> canciones</p>`:`<p class="cnt"><b>${view.length}</b> resultados que coinciden con “${esc(curQ)}”</p>${title?'':`<div class="note" style="margin:2px 0 0">${esc(src)}</div>`}`;
   if(type==='all'&&!title){
    for(const k of ['song','set','live']){const g=view.filter(t=>t.k===k);if(!g.length)continue;
     h+=`<div class="sec">${KN[k]} <small>${g.length}</small></div><div class="list">${g.slice(0,8).map(t=>rowHTML(t,view.indexOf(t))).join('')}</div>`
@@ -399,16 +419,18 @@ function render(title){
   }else{
    h+=`<div class="sec">${esc(title||KN[type]||'Resultados')} <small>${view.length}</small></div><div class="list">${view.slice(0,shown).map(rowHTML).join('')}</div>`
     +(view.length>shown?`<button class="vm" id="vm">Ver ${Math.min(50,view.length-shown)} más (quedan ${view.length-shown})</button>`:'')}
+ }else if(title&&curArtist){h+=`<div class="empty"><b>No he encontrado canciones de ${esc(curArtist.name)}</b>Puede que las webs no respondan ahora; prueba otra vez en un momento.</div>`
  }else{
   const sug=artists[0]&&norm(artists[0].name)!==norm(curQ)?artists[0].name:'';
   h+=`<div class="empty"><b>Nada que coincida con “${esc(lastQ)}”</b>${sug?`¿Querías decir <button class="link" data-sug="${esc(sug)}">${esc(sug)}</button>?`:'Revisa cómo está escrito o prueba otro tipo.'}</div>`}
- const extra=type==='set'?' session':type==='live'?' en directo':'';
- h+=`<div class="more"><a class="yt" href="${esc(ytLink((canon||curQ)+extra))}" target="_blank" rel="noopener">${ICON.ext.replace('<svg','<svg width="16" height="16"')} Ver “${esc((canon||curQ)+extra)}” en YouTube</a></div>`;
- if(title)h=`<button class="sec" id="back" style="height:44px">← Volver a “${esc(lastQ)}”</button>`+h;
+ const extra=title?'':type==='set'?' session':type==='live'?' en directo':'';const ytq=((title&&curArtist?curArtist.name:canon||curQ)+extra).trim();
+ h+=`<div class="more"><a class="yt" href="${esc(ytLink(ytq))}" target="_blank" rel="noopener">${ICON.ext.replace('<svg','<svg width="16" height="16"')} Ver “${esc(ytq)}” en YouTube</a></div>`;
+ if(title)h=`<button class="sec" id="back" style="height:44px">← ${artFromFav?'Volver a tus favoritos':lastQ?`Volver a “${esc(lastQ)}”`:'Volver'}</button>`+h;
  m.innerHTML=h+notes();
  m.querySelectorAll('[data-retry]').forEach(b=>b.onclick=()=>run(lastQ));
- m.querySelectorAll('[data-ar]').forEach(b=>b.onclick=()=>openArtist(artists[+b.dataset.ar]));
- if($('back'))$('back').onclick=()=>run(lastQ);
+ bindArtists(m,artists,false);
+ if($('back'))$('back').onclick=()=>{curArtist=null;if(artFromFav){setType('fav');render()}else if(lastQ)run(lastQ);else render()};
+ if($('favArt'))$('favArt').onclick=()=>{toggleFavArt(curArtist);render(curTitle)};
  if($('vm'))$('vm').onclick=()=>{shown+=50;render(title)};
  m.querySelectorAll('[data-k].all').forEach(b=>b.onclick=()=>{setType(b.dataset.k);run(curQ)});
  m.querySelectorAll('[data-sug]').forEach(b=>b.onclick=()=>{$('q').value=b.dataset.sug;run(b.dataset.sug)});
@@ -416,7 +438,8 @@ function render(title){
 
 const notes=()=>`<p class="note">Busca a la vez en Deezer, iTunes, Audius, Mixcloud e Internet Archive, entiende tildes y pequeñas erratas, y solo muestra lo que coincide con el artista o el título; si una canción está en varios sitios, se queda con la mejor versión. <b>Avance 30 s:</b> Deezer e iTunes. <b>Completa:</b> Audius; descargable si el artista lo permite. <b>Sesión:</b> Mixcloud, completas. <b>Directo libre:</b> conciertos del Live Music Archive, descargables.</p>`;
 
-async function openArtist(a){
+async function openArtist(a,fromFav){
+ curArtist=a;artFromFav=!!fromFav;
  $('m').innerHTML=`<div class="sec">Cargando canciones de ${esc(a.name)}…</div>`+'<div class="sk"></div>'.repeat(6);
  const jobs=[];if(a.dz)jobs.push(dzTop(a.dz));if(a.it)jobs.push(itArtistSongs(a.it));jobs.push(dzSongs(`artist:"${a.name}"`));
  const res=await Promise.allSettled(jobs);const seen=new Map();errs={};
@@ -552,7 +575,7 @@ function drawSugs(q,remote,loading){
  const box=$('sugs');const L=[];
  const loc=hist.map(x=>({x,c:closeness(x,q)})).filter(o=>o.c>.55).sort((a,b)=>b.c-a.c).slice(0,3);
  loc.forEach(o=>L.push({k:'hist',label:o.x,sub:'Búsqueda reciente',run:o.x}));
- const favA=[...new Set(favs.map(f=>f.artist))].map(a=>({a,c:closeness(a,q)})).filter(o=>o.c>.6).sort((a,b)=>b.c-a.c).slice(0,2);
+ const favA=[...new Set([...favArt.map(a=>a.name),...favs.map(f=>f.artist)])].map(a=>({a,c:closeness(a,q)})).filter(o=>o.c>.6).sort((a,b)=>b.c-a.c).slice(0,2);
  favA.forEach(o=>{if(!L.some(x=>norm(x.run)===norm(o.a)))L.push({k:'user',label:o.a,sub:'En tus favoritas',run:o.a})});
  if(remote){
   remote.artists.forEach(a=>{if(!L.some(x=>norm(x.run)===norm(a.name)))L.push({k:'artist',label:a.name,sub:(a.fix?'¿Querías decir? · ':'')+'Artista'+(a.pop?` · ${Number(a.pop).toLocaleString('es-ES')} fans`:''),img:a.img,run:a.name,ar:a})});
