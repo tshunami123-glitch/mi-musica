@@ -67,6 +67,9 @@ main{max-width:820px;margin:auto;padding:0 max(5vw,16px)}
 .err button{font-weight:600;color:var(--acc);height:36px}
 .sk{height:68px;border-radius:12px;background:linear-gradient(90deg,var(--line),var(--card),var(--line));background-size:200% 100%;animation:sh 1.2s infinite linear;margin-bottom:4px}
 @keyframes sh{to{background-position:-200% 0}}
+.cnt{font-size:14px;color:var(--mute);margin:14px 0 0}.cnt b{color:var(--ink);font-variant-numeric:tabular-nums}
+.all{width:100%;height:44px;margin-top:6px;border-radius:12px;border:1px solid var(--line);background:var(--card);font-weight:600;font-size:14px}
+.link{color:var(--acc);font-weight:600;text-decoration:underline;padding:0 2px;min-height:auto}
 .more{display:flex;flex-wrap:wrap;gap:8px;margin:18px 0 0}
 .note{font-size:12px;color:var(--mute);margin:20px 0 8px;line-height:1.45}
 /* reproductor */
@@ -99,7 +102,7 @@ main{max-width:820px;margin:auto;padding:0 max(5vw,16px)}
 <header>
   <h1><svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="30" fill="#141414"/><circle cx="32" cy="32" r="13" fill="#e8392f"/><circle cx="32" cy="32" r="3.5" fill="#141414"/></svg>Mi Música</h1>
   <form class="sb" id="f" role="search">
-    <input id="q" type="search" placeholder="Artista, DJ, canción o estilo" aria-label="Buscar música" autocomplete="off" enterkeyhint="search">
+    <input id="q" type="search" placeholder="Artista o DJ (añade “en directo” o “sesión”)" aria-label="Buscar música" autocomplete="off" enterkeyhint="search">
     <button type="submit">Buscar</button>
   </form>
   <div class="chips" id="chips">
@@ -134,7 +137,7 @@ const APP='MiMusicaLuis';
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt=s=>{s=Math.max(0,Math.floor(s||0));const h=Math.floor(s/3600),m=Math.floor(s%3600/60),x=String(s%60).padStart(2,'0');return h?`${h}:${String(m).padStart(2,'0')}:${x}`:`${m}:${x}`};
-const norm=s=>String(s||'').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^a-z0-9ñ ]+/g,' ');
+const norm=s=>String(s||'').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^a-z0-9ñ ]+/g,' ').replace(/\s+/g,' ').trim();
 const yr=d=>{const m=/\b(1[89]\d\d|20\d\d)\b/.exec(String(d||''));return m?m[1]:''};
 const ICON={
  play:'<path d="M8 5v14l11-7z"/>',pause:'<path d="M7 5h4v14H7zM13 5h4v14h-4z"/>',
@@ -142,56 +145,80 @@ const ICON={
  heart:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/></svg>',
  ext:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>'};
 const TAG={it:'<span class="tag it">Avance 30 s</span>',au:'<span class="tag au">Completa</span>',ia:'<span class="tag ia">Directo libre</span>',mc:'<span class="tag mc">Sesión</span>'};
-const LIVE=/\b(live|directo|en vivo|vivo|concierto|concert|unplugged|acustico|session|sessions)\b/;
-const SET=/\b(mix|set|session|sesion|dj|podcast|b2b|boiler|essential|radio show|live set)\b/;
+const LIVE=/\b(live|directo|en vivo|vivo|concierto|concert|unplugged|acustico|en concierto|tour)\b/;
+const SET=/\b(mix|mixtape|set|session|sesion|dj|podcast|b2b|boiler room|essential|radio show|showcase)\b/;
 
-let type='all',lastQ='',items=[],artists=[],queue=[],qi=-1,errs={};
+let type='all',lastQ='',items=[],artists=[],queue=[],qi=-1,errs={},suggest='';
 const store={get(k,d){try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
 let favs=store.get('mm_favs',[]);
 const isFav=t=>favs.some(f=>f.key===t.key);
-function toast(t){const e=$('toast');e.textContent=t;e.classList.add('v');clearTimeout(toast.h);toast.h=setTimeout(()=>e.classList.remove('v'),2600)}
+function toast(t){const e=$('toast');e.textContent=t;e.classList.add('v');clearTimeout(toast.h);toast.h=setTimeout(()=>e.classList.remove('v'),2800)}
 
 function jsonp(url){return new Promise((ok,ko)=>{const cb='cb'+Math.random().toString(36).slice(2);const s=document.createElement('script');const t=setTimeout(()=>{clean();ko(new Error('tiempo'))},12000);
  function clean(){clearTimeout(t);delete window[cb];s.remove()}
  window[cb]=d=>{clean();ok(d)};s.onerror=()=>{clean();ko(new Error('red'))};s.src=url+(url.includes('?')?'&':'?')+'callback='+cb;document.head.appendChild(s)})}
 async function getJSON(url){const r=await fetch(url);if(!r.ok)throw new Error(r.status);return r.json()}
 
-/* Coincidencia real: todas las palabras de la búsqueda deben salir en el artista o el título */
+/* ---------- 1. Entender la búsqueda ---------- */
+const INTENT=[[/\b(en directo|directo|directos|en vivo|live|concierto|conciertos)\b/g,'live'],[/\b(sesiones|sesion|session|sessions|dj set|set|mix)\b/g,'set']];
+function parse(raw){
+ let q=norm(raw),t=null;
+ for(const [re,k] of INTENT){if(re.test(q)){const r=q.replace(re,' ').replace(/\s+/g,' ').trim();if(r){t=k;q=r}}re.lastIndex=0}
+ return {q,t}}
+
+/* ---------- 3. Coincidencia con erratas ---------- */
+function lev(a,b){if(Math.abs(a.length-b.length)>1)return 9;const d=Array.from({length:b.length+1},(_,j)=>j);
+ for(let i=1;i<=a.length;i++){let p=d[0];d[0]=i;for(let j=1;j<=b.length;j++){const t=d[j];d[j]=Math.min(d[j]+1,d[j-1]+1,p+(a[i-1]===b[j-1]?0:1));p=t}}return d[b.length]}
+const swap=(a,b)=>{if(a.length!==b.length)return false;let i=0;while(i<a.length&&a[i]===b[i])i++;return i<a.length-1&&a[i]===b[i+1]&&a[i+1]===b[i]&&a.slice(i+2)===b.slice(i+2)};
+function wordHit(text,w){
+ if((' '+text+' ').includes(' '+w+' '))return 3;
+ if(text.includes(w))return 2;
+ if(w.length>=5)for(const x of text.split(' '))if(lev(x,w)<=1||swap(x,w))return 1;
+ return 0}
 function score(t,q){
- const words=norm(q).split(' ').filter(w=>w.length>1);if(!words.length)return 1;
+ const words=q.split(' ').filter(w=>w.length>1);if(!words.length)return 1;
  const ar=norm(t.artist),ti=norm(t.title),all=ar+' '+ti;
- if(!words.every(w=>all.includes(w)))return 0;
- let s=1;if(ar.includes(norm(q).trim()))s+=6;else if(words.every(w=>ar.includes(w)))s+=4;
- if(ti.includes(norm(q).trim()))s+=2;
+ let s=0;
+ if(q.length>=5&&all.replace(/ /g,'').includes(q.replace(/ /g,'')))s+=2;
+ for(const w of words){const h=Math.max(wordHit(ar,w)*1.5,wordHit(ti,w));if(!h&&s<2)return 0;s+=h}
+ if(ar===q)s+=10;else if(ar.includes(q))s+=6;else if(words.every(w=>wordHit(ar,w)))s+=4;
+ if(ti.includes(q))s+=2;
  return s+Math.log10(1+(t.pop||0))/2}
 
-/* ---- Fuentes ---- */
+/* ---------- Clasificar por lo que es ---------- */
+function kind(t){
+ if(t.s==='mc')return 'set';
+ if(t.s==='ia')return 'live';
+ const ti=norm(t.title);
+ if(t.dur>=1200||SET.test(ti)&&t.dur>=600)return 'set';
+ if(LIVE.test(ti))return 'live';
+ return 'song'}
+
+/* ---------- Fuentes ---------- */
 const itMap=r=>({key:'it'+r.trackId,s:'it',title:r.trackName,artist:r.artistName,img:(r.artworkUrl100||'').replace('100x100','300x300'),url:r.previewUrl,dur:(r.trackTimeMillis||0)/1000,link:r.trackViewUrl,pop:0,yr:yr(r.releaseDate)});
-async function itSongs(term){const d=await jsonp(`https://itunes.apple.com/search?term=${encodeURIComponent(term)}&media=music&entity=song&limit=50&country=es`);return d.results.filter(r=>r.previewUrl).map(itMap)}
-async function itArtists(q){const d=await jsonp(`https://itunes.apple.com/search?term=${encodeURIComponent(q)}&entity=musicArtist&attribute=artistTerm&limit=8&country=es`);return d.results.map(a=>({id:a.artistId,name:a.artistName}))}
-async function artistSongs(id){const d=await jsonp(`https://itunes.apple.com/lookup?id=${id}&entity=song&limit=50&country=es&sort=popular`);return d.results.filter(r=>r.wrapperType==='track'&&r.previewUrl).map(itMap)}
+async function itSongs(term,attr){const d=await jsonp(`https://itunes.apple.com/search?term=${encodeURIComponent(term)}&media=music&entity=song&limit=200&country=es${attr?'&attribute='+attr:''}`);return d.results.filter(r=>r.previewUrl).map(itMap)}
+async function itArtists(q){const d=await jsonp(`https://itunes.apple.com/search?term=${encodeURIComponent(q)}&entity=musicArtist&attribute=artistTerm&limit=10&country=es`);return d.results.map(a=>({id:a.artistId,name:a.artistName}))}
+async function artistSongs(id){const d=await jsonp(`https://itunes.apple.com/lookup?id=${id}&entity=song&limit=200&country=es&sort=popular`);return d.results.filter(r=>r.wrapperType==='track'&&r.previewUrl).map(itMap)}
 
 const AU='https://api.audius.co/v1';
 async function auTracks(term){
- const d=await getJSON(`${AU}/tracks/search?query=${encodeURIComponent(term)}&app_name=${APP}`);
+ const d=await getJSON(`${AU}/tracks/search?query=${encodeURIComponent(term)}&limit=100&app_name=${APP}`);
  return (d.data||[]).map(t=>({key:'au'+t.id,s:'au',title:t.title,artist:t.user?.name||'',img:t.artwork?.['480x480']||t.artwork?.['150x150']||'',
   url:`${AU}/tracks/${t.id}/stream?app_name=${APP}`,dur:t.duration,link:t.permalink?'https://audius.co'+t.permalink:'',pop:t.play_count,yr:yr(t.release_date||t.created_at),
   dl:(t.is_downloadable||t.downloadable)?`${AU}/tracks/${t.id}/download?app_name=${APP}`:''}))}
 
 async function mcSets(term){
- const u=`https://api.mixcloud.com/search/?q=${encodeURIComponent(term)}&type=cloudcast&limit=40`;
+ const u=`https://api.mixcloud.com/search/?q=${encodeURIComponent(term)}&type=cloudcast&limit=100`;
  let d;try{d=await getJSON(u)}catch{d=await jsonp(u)}
  return (d.data||[]).map(c=>({key:'mc'+c.key,s:'mc',mc:c.key,title:c.name,artist:c.user?.name||'',img:c.pictures?.['320wx320h']||c.pictures?.medium||'',
   dur:c.audio_length,link:c.url,pop:c.play_count,yr:yr(c.created_time)}))}
 
 const iaQ=q=>q.replace(/[():"\\\[\]{}^~*?]/g,' ').trim();
-async function iaSearch(query){
- const u=`https://archive.org/advancedsearch.php?q=${encodeURIComponent(query)}&fl[]=identifier&fl[]=title&fl[]=creator&fl[]=date&fl[]=downloads&sort[]=downloads+desc&rows=40&output=json`;
- const d=await getJSON(u);
+async function iaLive(q){
+ const query=`collection:etree AND (creator:(${iaQ(q)}) OR title:(${iaQ(q)}))`;
+ const d=await getJSON(`https://archive.org/advancedsearch.php?q=${encodeURIComponent(query)}&fl[]=identifier&fl[]=title&fl[]=creator&fl[]=date&fl[]=downloads&sort[]=downloads+desc&rows=100&output=json`);
  return d.response.docs.map(x=>({key:'ia'+x.identifier,s:'ia',ia:x.identifier,title:x.title||x.identifier,artist:[].concat(x.creator||'')[0]||'Internet Archive',
   img:`https://archive.org/services/img/${x.identifier}`,url:'',dur:0,pop:x.downloads,yr:yr(x.date),link:`https://archive.org/details/${x.identifier}`}))}
-const iaLive=q=>iaSearch(`collection:etree AND (creator:(${iaQ(q)}) OR title:(${iaQ(q)}))`);
-/* Un concierto trae varias pistas: las convierte en canciones de la cola */
 const secs=v=>{v=String(v||'');if(v.includes(':'))return v.split(':').reduce((a,b)=>a*60+(+b||0),0);return +v||0};
 async function iaTracks(t){
  const d=await getJSON(`https://archive.org/metadata/${encodeURIComponent(t.ia)}`);
@@ -203,66 +230,93 @@ async function iaTracks(t){
  return fs.map((f,n)=>{const u=`https://archive.org/download/${t.ia}/${f.name.split('/').map(encodeURIComponent).join('/')}`;
   return {key:t.key+'/'+f.name,s:'ia',title:f.title||f.name.replace(/\.\w+$/,''),artist:`${t.artist} · pista ${n+1} de ${fs.length}`,img:t.img,url:u,dl:u,file:f.name,dur:secs(f.length),yr:t.yr,link:t.link}})}
 
-/* Qué se busca en cada tipo */
+/* ---------- 2. Pedir mucho y por varios caminos ---------- */
 const PLAN={
- song:q=>[['it',()=>itSongs(q),t=>t.dur<900],['au',()=>auTracks(q),t=>t.dur<900&&!SET.test(norm(t.title))]],
- set:q=>[['mc',()=>mcSets(q)],['au',()=>auTracks(q+' mix'),t=>t.dur>=1200],['au',()=>auTracks(q),t=>t.dur>=1200]],
- live:q=>[['ia',()=>iaLive(q)],['it',()=>itSongs(q+' live'),t=>LIVE.test(norm(t.title))],['mc',()=>mcSets(q+' live'),t=>LIVE.test(norm(t.title))],['au',()=>auTracks(q+' live'),t=>LIVE.test(norm(t.title))]]};
-PLAN.all=q=>[...PLAN.song(q),PLAN.set(q)[0],PLAN.live(q)[0]];
+ song:q=>[['it',()=>itSongs(q)],['it',()=>itSongs(q,'artistTerm')],['au',()=>auTracks(q)]],
+ set:q=>[['mc',()=>mcSets(q)],['mc',()=>mcSets(q+' set')],['mc',()=>mcSets(q+' live set')],['au',()=>auTracks(q+' mix')],['au',()=>auTracks(q+' set')],['au',()=>auTracks(q)]],
+ live:q=>[['ia',()=>iaLive(q)],['it',()=>itSongs(q+' live')],['it',()=>itSongs(q+' en directo')],['mc',()=>mcSets(q+' live')],['au',()=>auTracks(q+' live')]]};
+PLAN.all=q=>[...PLAN.song(q),['mc',()=>mcSets(q)],['mc',()=>mcSets(q+' set')],['au',()=>auTracks(q+' mix')],['ia',()=>iaLive(q)],['it',()=>itSongs(q+' live')],['au',()=>auTracks(q+' live')]];
 const NAMES={it:'iTunes',au:'Audius',ia:'Internet Archive',mc:'Mixcloud'};
 
-async function run(q){
- q=q.trim();if(!q){render();return}
- lastQ=q;store.set('mm_last',q);errs={};items=[];artists=[];
- if(type==='fav')setType('all');
- $('m').innerHTML='<div class="sec">Buscando…</div>'+'<div class="sk"></div>'.repeat(5);
+/* ---------- 4. Limpiar duplicados ---------- */
+const clean=t=>norm(t).replace(/\b(remaster(ed)?|\d{4} remaster|feat|ft|featuring|version|album|single|edit|radio edit|original mix|explicit)\b.*$/,'').trim();
+
+async function run(raw){
+ raw=raw.trim();if(!raw){render();return}
+ const P=parse(raw);
+ if(P.t&&type!==P.t&&type!=='fav'){setType(P.t);toast(P.t==='live'?'Busco directos de “'+P.q+'”':'Busco sesiones de “'+P.q+'”')}
+ if(type==='fav')setType(P.t||'all');
+ const q=P.q;lastQ=raw;store.set('mm_last',raw);errs={};items=[];artists=[];suggest='';
+ $('m').innerHTML='<div class="sec">Buscando en 4 sitios…</div>'+'<div class="sk"></div>'.repeat(6);
+ const ar=await itArtists(q).catch(()=>[]);
+ const best=ar.map(a=>({...a,sc:score({artist:a.name,title:''},q)})).filter(a=>a.sc>0).sort((a,b)=>b.sc-a.sc);
+ artists=best.slice(0,8);
  const jobs=PLAN[type](q);
- const [res,ar]=await Promise.all([Promise.allSettled(jobs.map(j=>j[1]())),(type==='all'||type==='song')?itArtists(q).catch(()=>[]):Promise.resolve([])]);
- const seen=new Set();
- jobs.forEach(([s,,keep],i)=>{
-  if(res[i].status!=='fulfilled'){errs[s]=true;return}
-  for(const t of res[i].value){if(seen.has(t.key))continue;if(keep&&!keep(t))continue;t.sc=score(t,q);if(t.sc>0){seen.add(t.key);items.push(t)}}});
- items.sort((a,b)=>b.sc-a.sc);items=items.slice(0,60);
- const nq=norm(q).trim();artists=ar.filter(a=>norm(a.name).includes(nq)||nq.includes(norm(a.name)));
+ if(best[0]&&(type==='all'||type==='song'))jobs.push(['it',()=>artistSongs(best[0].id)]);
+ const res=await Promise.allSettled(jobs.map(j=>j[1]()));
+ const seen=new Set(),seen2=new Set(),okS=new Set();
+ jobs.forEach(([s],i)=>{
+  if(res[i].status!=='fulfilled'){if(!okS.has(s))errs[s]=true;return}
+  okS.add(s);delete errs[s];
+  for(const t of res[i].value){
+   if(seen.has(t.key))continue;
+   const k2=t.s+'|'+norm(t.artist)+'|'+clean(t.title);if(seen2.has(k2))continue;
+   t.k=kind(t);if(type!=='all'&&t.k!==type)continue;
+   t.sc=score(t,q);if(t.sc<=0)continue;
+   seen.add(t.key);seen2.add(k2);items.push(t)}});
+ items.sort((a,b)=>b.sc-a.sc);items=items.slice(0,300);
+ if(!items.length&&ar[0])suggest=ar[0].name;
  render()}
 
+/* ---------- 5. Presentar ---------- */
 const ytLink=q=>`https://www.youtube.com/results?search_query=${encodeURIComponent(q)}`;
+const KN={song:'Canciones',set:'Sesiones DJ',live:'Directos'};
 function render(title){
  const m=$('m');
  if(type==='fav'){
   m.innerHTML=favs.length?`<div class="sec">Tus favoritas <small>${favs.length}</small></div><div class="list">${favs.map(rowHTML).join('')}</div>`
    :'<div class="empty"><b>Aún no tienes favoritas</b>Pulsa el corazón en cualquier canción o sesión para guardarla aquí.</div>';
-  bindRows(favs);return}
+  bindRows(m,favs);return}
  if(!lastQ){
-  m.innerHTML=`<div class="empty"><b>¿Qué te apetece escuchar?</b>Busca un artista, un DJ o una canción y elige si quieres canciones, sesiones o directos.
-  <div class="sug">${['Rosalía','Estopa','Queen','Grateful Dead','Charlotte de Witte','Amelie Lens'].map(s=>`<button data-q="${esc(s)}">${esc(s)}</button>`).join('')}</div></div>`+notes();
+  m.innerHTML=`<div class="empty"><b>¿Qué te apetece escuchar?</b>Escribe un artista o un DJ. Puedes añadir “en directo” o “sesión” y la app lo entiende.
+  <div class="sug">${['Rosalía','Estopa en directo','Queen live','Grateful Dead','Charlotte de Witte sesión','Amelie Lens'].map(s=>`<button data-q="${esc(s)}">${esc(s)}</button>`).join('')}</div></div>`+notes();
   m.querySelectorAll('[data-q]').forEach(b=>b.onclick=()=>{$('q').value=b.dataset.q;run(b.dataset.q)});return}
+ const {q}=parse(lastQ);
  let h='';
  for(const s in errs)h+=`<div class="err">No he podido conectar con ${NAMES[s]}.<button data-retry>Reintentar</button></div>`;
  if(artists.length&&!title)h+=`<div class="sec">Artistas</div><div class="artists">${artists.map(a=>`<button class="artist" data-ar="${esc(a.id)}"><div class="av">${esc(a.name[0]||'?')}</div>${esc(a.name)}</button>`).join('')}</div>`;
- const lbl={all:'Resultados',song:'Canciones',set:'Sesiones DJ',live:'Directos'}[type];
- h+=items.length?`<div class="sec">${esc(title||lbl)} <small>${items.length} que coinciden</small></div><div class="list">${items.map(rowHTML).join('')}</div>`
-  :`<div class="empty"><b>Nada que coincida con “${esc(lastQ)}”</b>Revisa cómo está escrito o prueba otro tipo.</div>`;
+ const groups=[];
+ if(title)groups.push([title,items,0]);
+ else if(type==='all'){for(const k of['song','set','live']){const g=items.filter(t=>t.k===k);if(g.length)groups.push([KN[k],g,k])}}
+ else groups.push([KN[type],items,0]);
+ if(groups.length){
+  h+=`<p class="cnt"><b>${items.length}</b> resultados que coinciden con “${esc(q)}”</p>`;
+  for(const [name,list,k] of groups){
+   const show=k?list.slice(0,8):list;
+   h+=`<div class="sec">${esc(name)} <small>${list.length}</small></div><div class="list" data-g="${esc(name)}">${show.map((t,i)=>rowHTML(t,i)).join('')}</div>`;
+   if(k&&list.length>show.length)h+=`<button class="all" data-k="${k}">Ver las ${list.length} ${esc(name.toLowerCase())}</button>`}}
+ else h+=`<div class="empty"><b>Nada que coincida con “${esc(q)}”</b>${suggest?`¿Querías decir <button class="link" data-sug>${esc(suggest)}</button>?`:'Revisa cómo está escrito o prueba otro tipo.'}</div>`;
  const extra=type==='set'?' session':type==='live'?' en directo':'';
- h+=`<div class="more"><a class="yt" href="${esc(ytLink(lastQ+extra))}" target="_blank" rel="noopener">${ICON.ext.replace('<svg','<svg width="16" height="16"')} Ver “${esc(lastQ+extra)}” en YouTube</a></div>`;
+ h+=`<div class="more"><a class="yt" href="${esc(ytLink(q+extra))}" target="_blank" rel="noopener">${ICON.ext.replace('<svg','<svg width="16" height="16"')} Ver “${esc(q+extra)}” en YouTube</a></div>`;
  if(title)h=`<button class="sec" id="back" style="height:44px">← Volver a “${esc(lastQ)}”</button>`+h;
  m.innerHTML=h+notes();
  m.querySelectorAll('[data-retry]').forEach(b=>b.onclick=()=>run(lastQ));
  m.querySelectorAll('[data-ar]').forEach(b=>b.onclick=()=>openArtist(+b.dataset.ar,b.textContent));
+ m.querySelectorAll('[data-k]').forEach(b=>b.onclick=()=>{setType(b.dataset.k);items=items.filter(t=>t.k===b.dataset.k);render();scrollTo({top:0,behavior:'smooth'})});
+ const sg=m.querySelector('[data-sug]');if(sg)sg.onclick=()=>{$('q').value=suggest;run(suggest)};
  if($('back'))$('back').onclick=()=>run(lastQ);
- bindRows(items)}
+ groups.forEach(([name,list])=>{const el=m.querySelector(`[data-g="${CSS.escape(name)}"]`);if(el)bindRows(el,list)})}
 
-const notes=()=>`<p class="note">Solo se muestran resultados en los que el artista o el título contienen lo que buscas, ordenados por coincidencia y popularidad. <b>Avance 30 s:</b> iTunes; la canción entera, en Apple Music. <b>Completa:</b> Audius, subida por los artistas; descargable si lo permiten. <b>Sesión:</b> sesiones de DJ de Mixcloud, completas. <b>Directo libre:</b> conciertos del Live Music Archive con permiso de los grupos, descargables.</p>`;
+const notes=()=>`<p class="note">Busca en iTunes, Audius, Mixcloud y el Live Music Archive con varias variantes a la vez. Solo muestra lo que coincide con el artista o el título (admite una errata) y lo ordena por coincidencia y popularidad. <b>Avance 30 s:</b> iTunes; entera en Apple Music. <b>Completa:</b> Audius; descargable si el artista lo permite. <b>Sesión:</b> Mixcloud, completa. <b>Directo libre:</b> conciertos con permiso de los grupos, descargables.</p>`;
 
 async function openArtist(id,name){
  $('m').innerHTML='<div class="sec">Cargando canciones…</div>'+'<div class="sk"></div>'.repeat(5);
- try{items=await artistSongs(id);errs={}}catch{errs={it:true};items=[]}
+ try{const s=new Set();items=(await artistSongs(id)).filter(t=>{const k=clean(t.title);if(s.has(k))return false;s.add(k);t.k='song';return true});errs={}}catch{errs={it:true};items=[]}
  render('Canciones de '+name)}
 
 function rowHTML(t,i){
- const cur=queue[qi]?.key===t.key;
  const canDl=t.s==='ia'||!!t.dl;
- return `<div class="row${cur?' on':''}" data-k="${esc(t.key)}">
+ return `<div class="row${queue[qi]?.key===t.key?' on':''}" data-k2="${esc(t.key)}">
   ${t.img?`<img src="${esc(t.img)}" alt="" loading="lazy" onerror="this.replaceWith(Object.assign(document.createElement('div'),{className:'ph'}))">`:'<div class="ph"></div>'}
   <button style="text-align:left;min-height:44px" data-play="${i}" aria-label="Reproducir ${esc(t.title)}"><div class="t">${esc(t.title)}</div><div class="a"><span class="dur">${t.dur?fmt(t.dur):'--:--'}</span>${t.yr?`<span class="yr">${esc(t.yr)}</span>`:''}${TAG[t.s]}${esc(t.artist)}</div></button>
   <div class="acts">
@@ -271,13 +325,12 @@ function rowHTML(t,i){
      :(t.link?`<a class="ib" href="${esc(t.link)}" target="_blank" rel="noopener" aria-label="Abrir en su web">${ICON.ext}</a>`:'')}
   </div></div>`}
 
-function bindRows(list){
- const m=$('m');
- m.querySelectorAll('[data-play]').forEach(b=>b.onclick=()=>{queue=list.slice();playAt(+b.dataset.play)});
- m.querySelectorAll('[data-fav]').forEach(b=>b.onclick=()=>{const t=list[+b.dataset.fav];
+function bindRows(el,list){
+ el.querySelectorAll('[data-play]').forEach(b=>b.onclick=()=>{queue=list.slice();playAt(+b.dataset.play)});
+ el.querySelectorAll('[data-fav]').forEach(b=>b.onclick=()=>{const t=list[+b.dataset.fav];
   if(isFav(t)){favs=favs.filter(f=>f.key!==t.key);toast('Quitada de favoritas')}else{favs.unshift({...t});toast('Guardada en favoritas')}
   store.set('mm_favs',favs);b.classList.toggle('fav',isFav(t));if(type==='fav')render()});
- m.querySelectorAll('[data-dl]').forEach(b=>b.onclick=()=>download(list[+b.dataset.dl],b))}
+ el.querySelectorAll('[data-dl]').forEach(b=>b.onclick=()=>download(list[+b.dataset.dl],b))}
 
 async function download(t,btn){
  btn.disabled=true;toast('Preparando descarga…');
@@ -297,7 +350,7 @@ async function download(t,btn){
  }catch{toast('Esta no se puede descargar')}
  btn.disabled=false}
 
-/* ---- Reproductor ---- */
+/* ---------- Reproductor ---------- */
 const au=$('au'),pl=$('pl');
 async function playAt(i){
  if(i<0||i>=queue.length)return;qi=i;let t=queue[i];
@@ -306,15 +359,14 @@ async function playAt(i){
   try{const tr=await iaTracks(t);queue.splice(i,1,...tr);t=tr[0];toast(`Concierto con ${tr.length} pistas en cola`)}
   catch{toast('Este directo no tiene audio; paso al siguiente');return playAt(i+1)}}
  pl.classList.add('show');$('pT').textContent=t.title;$('pA').textContent=t.artist;$('pImg').src=t.img||'';
- document.querySelectorAll('.row').forEach(r=>r.classList.toggle('on',r.dataset.k===t.key));
+ document.querySelectorAll('.row').forEach(r=>r.classList.toggle('on',r.dataset.k2===t.key));
  if(t.s==='mc'){
-  au.pause();pl.classList.add('mc');pl.classList.add('play');
+  au.pause();pl.classList.add('mc','play');
   $('mcw').innerHTML=`<iframe allow="autoplay" title="Reproductor Mixcloud" src="https://player-widget.mixcloud.com/widget/iframe/?hide_cover=1&mini=1&light=0&autoplay=1&feed=${encodeURIComponent(t.mc)}"></iframe>`;
   return}
  pl.classList.remove('mc');$('mcw').innerHTML='';
- try{
-  au.src=t.url;await au.play();
- }catch{toast('No se ha podido reproducir; paso a la siguiente');setTimeout(()=>qi<queue.length-1&&playAt(qi+1),1200)}
+ try{au.src=t.url;await au.play()}
+ catch{toast('No se ha podido reproducir; paso a la siguiente');setTimeout(()=>qi<queue.length-1&&playAt(qi+1),1200)}
  if('mediaSession' in navigator)navigator.mediaSession.metadata=new MediaMetadata({title:t.title,artist:t.artist,artwork:t.img?[{src:t.img,sizes:'300x300'}]:[]})}
 function setIcon(){const p=!au.paused;$('icP').innerHTML=p?ICON.pause:ICON.play;$('bPlay').setAttribute('aria-label',p?'Pausa':'Reproducir');if(!pl.classList.contains('mc'))pl.classList.toggle('play',p)}
 au.onplay=au.onpause=setIcon;
