@@ -46,6 +46,7 @@ main{max-width:820px;margin:auto;padding:0 max(5vw,16px)}
 .row img,.ph{width:52px;height:52px;border-radius:8px;object-fit:cover;outline:1px solid rgba(0,0,0,.1);outline-offset:-1px;background:var(--line)}
 .row .t{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .row .a{font-size:13px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dur{font-weight:600;color:var(--ink);font-variant-numeric:tabular-nums;margin-right:8px}
 .tag{display:inline-block;font-size:11px;font-weight:600;padding:1px 7px;border-radius:99px;margin-right:6px;vertical-align:1px}
 .tag.it{background:light-dark(#e7eefc,#1a2540);color:light-dark(#2453b3,#9db8f2)}
 .tag.au{background:light-dark(#e3f4ea,#13301f);color:light-dark(#1d7a45,#8fd6ab)}
@@ -150,7 +151,7 @@ async function getJSON(url){const r=await fetch(url);if(!r.ok)throw new Error(r.
 async function searchIT(q){
  const d=await jsonp(`https://itunes.apple.com/search?term=${encodeURIComponent(q)}&media=music&entity=song&limit=25&country=es`);
  return d.results.filter(r=>r.previewUrl).map(itMap)}
-const itMap=r=>({key:'it'+r.trackId,s:'it',title:r.trackName,artist:r.artistName,img:(r.artworkUrl100||'').replace('100x100','300x300'),url:r.previewUrl,dur:30,link:r.trackViewUrl});
+const itMap=r=>({key:'it'+r.trackId,s:'it',title:r.trackName,artist:r.artistName,img:(r.artworkUrl100||'').replace('100x100','300x300'),url:r.previewUrl,dur:(r.trackTimeMillis||0)/1000,link:r.trackViewUrl});
 async function searchITArtists(q){
  const d=await jsonp(`https://itunes.apple.com/search?term=${encodeURIComponent(q)}&entity=musicArtist&limit=8&country=es`);
  return d.results.map(a=>({id:a.artistId,name:a.artistName,genre:a.primaryGenreName}))}
@@ -227,7 +228,7 @@ function rowHTML(t,i){
  const canDl=t.s==='ia'||!!t.dl;
  return `<div class="row${cur?' on':''}" data-i="${i}">
   ${t.img?`<img src="${esc(t.img)}" alt="" loading="lazy" onerror="this.replaceWith(Object.assign(document.createElement('div'),{className:'ph'}))">`:'<div class="ph"></div>'}
-  <button style="text-align:left;min-height:44px" data-play="${i}" aria-label="Reproducir ${esc(t.title)}"><div class="t">${esc(t.title)}</div><div class="a">${TAG[t.s]}${esc(t.artist)}${t.dur&&t.s!=='it'?' · '+fmt(t.dur):''}</div></button>
+  <button style="text-align:left;min-height:44px" data-play="${i}" aria-label="Reproducir ${esc(t.title)}"><div class="t">${esc(t.title)}</div><div class="a"><span class="dur">${t.dur?fmt(t.dur):'--:--'}</span>${TAG[t.s]}${esc(t.artist)}</div></button>
   <div class="acts">
    <button class="ib${isFav(t)?' fav':''}" data-fav="${i}" aria-label="Favorita">${ICON.heart}</button>
    ${canDl?`<button class="ib" data-dl="${i}" aria-label="Descargar">${ICON.dl}</button>`
