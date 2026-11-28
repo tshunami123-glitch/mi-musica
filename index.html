@@ -178,7 +178,7 @@ async function getJSON(url){const r=await fetch(url);if(!r.ok)throw new Error(r.
 /* ---- Coincidencia inteligente (acentos, mayúsculas y pequeñas erratas) ---- */
 function lev(a,b,max){if(Math.abs(a.length-b.length)>max)return max+1;let p=Array.from({length:b.length+1},(_,i)=>i);
  for(let i=1;i<=a.length;i++){const c=[i];let lo=i;for(let j=1;j<=b.length;j++){c[j]=Math.min(p[j]+1,c[j-1]+1,p[j-1]+(a[i-1]===b[j-1]?0:1));lo=Math.min(lo,c[j])}if(lo>max)return max+1;p=c}return p[b.length]}
-function wordIn(w,text,toks){if(toks.includes(w)||(w.length>3&&(' '+text+' ').includes(' '+w+' ')))return 1;if(w.length>=4&&toks.some(t=>t.startsWith(w)))return .85;const max=w.length>=8?2:w.length>=4?1:0;if(!max)return 0;return toks.some(t=>lev(w,t,max)<=max)?.8:0}
+function wordIn(w,text,toks){if(toks.includes(w)||(w.length>3&&(' '+text+' ').includes(' '+w+' ')))return 1;if(w.length>=4&&toks.some(t=>t.startsWith(w)))return .85;if(w.length>=5&&text.replace(/ /g,'').includes(w))return .95;const max=w.length>=8?2:w.length>=4?1:0;if(!max)return 0;return toks.some(t=>lev(w,t,max)<=max)?.8:0}
 function similar(a,b){a=norm(a);b=norm(b);if(!a||!b)return false;if(a===b||a.includes(b)||b.includes(a))return true;return lev(a.replace(/ /g,''),b.replace(/ /g,''),Math.max(1,Math.floor(b.length/6)))<=Math.max(1,Math.floor(b.length/6))}
 function score(t,qs){
  let best=0;
@@ -209,7 +209,7 @@ async function dzTop(id){const d=await jsonp(`${DZ}/artist/${id}/top?limit=100&o
 
 const AU='https://api.audius.co/v1';
 async function auTracks(term){
- const d=await getJSON(`${AU}/tracks/search?query=${encodeURIComponent(term)}&limit=50&app_name=${APP}`);
+ const d=await getJSON(`${AU}/tracks/search?query=${encodeURIComponent(term)}&limit=100&app_name=${APP}`);
  return (d.data||[]).map(t=>({key:'au'+t.id,s:'au',title:t.title,artist:t.user?.name||'',img:t.artwork?.['480x480']||t.artwork?.['150x150']||'',
   url:`${AU}/tracks/${t.id}/stream?app_name=${APP}`,dur:t.duration,link:t.permalink?'https://audius.co'+t.permalink:'',pop:t.play_count,yr:yr(t.release_date||t.created_at),
   dl:(t.is_downloadable||t.downloadable)?`${AU}/tracks/${t.id}/download?app_name=${APP}`:''}))}
@@ -239,24 +239,28 @@ async function iaTracks(t){
 
 /* ---- Qué se busca en cada tipo (con variantes) ---- */
 const short=t=>t.dur>0&&t.dur<900,long=t=>t.dur>=1200,isLive=t=>LIVE.test(norm(t.title));
-function plan(type,q,c){
+function plan(type,q,c,ar){
  const n=c&&norm(c)!==norm(q)?c:'';const both=n?[q,n]:[q];
  const song=[
   ...both.map(x=>['dz',()=>dzSongs(x),short]),
   ['dz',()=>dzSongs(`artist:"${n||q}"`),short],
   ['it',()=>itSongs(n||q),short],['it',()=>itSongs(n||q,true),short],
+  ...(ar&&ar.it?[['it',()=>itArtistSongs(ar.it),short]]:[]),
+  ...(ar&&ar.dz?[['dz',()=>dzTop(ar.dz),short]]:[]),
   ['au',()=>auTracks(n||q),t=>short(t)&&!SET.test(norm(t.title))]];
  const set=[
   ...both.map(x=>['mc',()=>mcSets(x),long]),
-  ...['mix','set','boiler room','essential mix'].map(v=>['mc',()=>mcSets(`${n||q} ${v}`),long]),
+  ...['mix','set','live set','boiler room','essential mix'].map(v=>['mc',()=>mcSets(`${n||q} ${v}`),long]),
   ...['mix','set','live set',''].map(v=>['au',()=>auTracks(`${n||q} ${v}`.trim()),long])];
  const live=[
   ['ia',()=>iaLive(n||q)],
   ...['live','en directo','unplugged'].map(v=>['dz',()=>dzSongs(`${n||q} ${v}`),isLive]),
-  ['it',()=>itSongs(`${n||q} live`),isLive],
+  ['it',()=>itSongs(`${n||q} live`),isLive],['it',()=>itSongs(`${n||q} en directo`),isLive],
   ['mc',()=>mcSets(`${n||q} live`),isLive],
   ['au',()=>auTracks(`${n||q} live`),isLive]];
- return type==='song'?song:type==='set'?set:type==='live'?live:[...song,...set.slice(0,3),...live.slice(0,2)]}
+ return type==='song'?song:type==='set'?set:type==='live'?live:[...song,...set.slice(0,4),...live.slice(0,3)]}
+const kind=t=>t.s==='mc'||t.dur>=1200?'set':(t.s==='ia'||isLive(t))?'live':'song';
+const KN={song:'Canciones',set:'Sesiones DJ',live:'Directos'};
 const NAMES={it:'iTunes',dz:'Deezer',au:'Audius',ia:'Internet Archive',mc:'Mixcloud'};
 
 /* Entiende "en directo", "sesión"... escritos en la propia búsqueda */
@@ -282,7 +286,7 @@ async function run(raw){
  lastQ=raw;store.set('mm_last',raw);errs={};items=[];artists=[];canon='';shown=50;
  $('m').innerHTML='<div class="sec">Buscando en 5 sitios…</div>'+'<div class="sk"></div>'.repeat(6);
  const r=await resolveArtists(q);artists=r.list;canon=r.canon;
- const jobs=plan(type,q,canon);
+ const jobs=plan(type,q,canon,artists[0]);
  const res=await Promise.allSettled(jobs.map(j=>j[1]()));
  const qs=canon&&norm(canon)!==norm(q)?[q,canon]:[q];
  const okSrc=new Set(),bad=new Set(),byKey=new Map(),byTune=new Map();
@@ -296,7 +300,8 @@ async function run(raw){
    if(!o||PRI[t.s]>PRI[o.s]||(PRI[t.s]===PRI[o.s]&&t.sc>o.sc)){if(o){t.yr=t.yr||o.yr;t.sc=Math.max(t.sc,o.sc)}byTune.set(tune,t)}
    else{o.yr=o.yr||t.yr}}});
  bad.forEach(s=>{if(!okSrc.has(s))errs[s]=true});
- items=[...byTune.values()];
+ items=[...byTune.values()];items.forEach(t=>t.k=kind(t));
+ if(type!=='all')items=items.filter(t=>t.k===type);
  render()}
 
 function sorted(list){
@@ -321,12 +326,20 @@ function render(title){
  if(canon&&norm(canon)!==norm(curQ)&&!title)h+=`<p class="canon">Mostrando resultados de <b>${esc(canon)}</b></p>`;
  for(const s in errs)h+=`<div class="err">No he podido conectar con ${NAMES[s]}.<button data-retry>Reintentar</button></div>`;
  if(artists.length&&!title)h+=`<div class="sec">Artistas</div><div class="artists">${artists.map((a,i)=>`<button class="artist" data-ar="${i}">${a.img?`<img src="${esc(a.img)}" alt="" loading="lazy">`:`<div class="av">${esc(a.name[0]||'?')}</div>`}${esc(a.name)}</button>`).join('')}</div>`;
- const lbl={all:'Resultados',song:'Canciones',set:'Sesiones DJ',live:'Directos'}[type];
  const cnt={};view.forEach(t=>cnt[t.s]=(cnt[t.s]||0)+1);
  const src=Object.entries(cnt).map(([k,v])=>`${NAMES[k]} ${v}`).join(' · ');
- h+=view.length?`<div class="sec">${esc(title||lbl)} <small>${view.length} que coinciden</small></div>${title?'':`<div class="note" style="margin:0 0 8px">${esc(src)}</div>`}<div class="list">${view.slice(0,shown).map(rowHTML).join('')}</div>`
-   +(view.length>shown?`<button class="vm" id="vm">Ver ${Math.min(50,view.length-shown)} más (quedan ${view.length-shown})</button>`:'')
-  :`<div class="empty"><b>Nada que coincida con “${esc(lastQ)}”</b>Revisa cómo está escrito o prueba otro tipo.</div>`;
+ if(view.length){
+  h+=`<p class="cnt"><b>${view.length}</b> resultados que coinciden con “${esc(curQ)}”</p>${title?'':`<div class="note" style="margin:2px 0 0">${esc(src)}</div>`}`;
+  if(type==='all'&&!title){
+   for(const k of ['song','set','live']){const g=view.filter(t=>t.k===k);if(!g.length)continue;
+    h+=`<div class="sec">${KN[k]} <small>${g.length}</small></div><div class="list">${g.slice(0,8).map(t=>rowHTML(t,view.indexOf(t))).join('')}</div>`
+     +(g.length>8?`<button class="all" data-k="${k}">Ver todas (${g.length}) y buscar más ${KN[k].toLowerCase()}</button>`:'')}
+  }else{
+   h+=`<div class="sec">${esc(title||KN[type]||'Resultados')} <small>${view.length}</small></div><div class="list">${view.slice(0,shown).map(rowHTML).join('')}</div>`
+    +(view.length>shown?`<button class="vm" id="vm">Ver ${Math.min(50,view.length-shown)} más (quedan ${view.length-shown})</button>`:'')}
+ }else{
+  const sug=artists[0]&&norm(artists[0].name)!==norm(curQ)?artists[0].name:'';
+  h+=`<div class="empty"><b>Nada que coincida con “${esc(lastQ)}”</b>${sug?`¿Querías decir <button class="link" data-sug="${esc(sug)}">${esc(sug)}</button>?`:'Revisa cómo está escrito o prueba otro tipo.'}</div>`}
  const extra=type==='set'?' session':type==='live'?' en directo':'';
  h+=`<div class="more"><a class="yt" href="${esc(ytLink((canon||curQ)+extra))}" target="_blank" rel="noopener">${ICON.ext.replace('<svg','<svg width="16" height="16"')} Ver “${esc((canon||curQ)+extra)}” en YouTube</a></div>`;
  if(title)h=`<button class="sec" id="back" style="height:44px">← Volver a “${esc(lastQ)}”</button>`+h;
@@ -335,6 +348,8 @@ function render(title){
  m.querySelectorAll('[data-ar]').forEach(b=>b.onclick=()=>openArtist(artists[+b.dataset.ar]));
  if($('back'))$('back').onclick=()=>run(lastQ);
  if($('vm'))$('vm').onclick=()=>{shown+=50;render(title)};
+ m.querySelectorAll('[data-k].all').forEach(b=>b.onclick=()=>{setType(b.dataset.k);run(curQ)});
+ m.querySelectorAll('[data-sug]').forEach(b=>b.onclick=()=>{$('q').value=b.dataset.sug;run(b.dataset.sug)});
  bindRows()}
 
 const notes=()=>`<p class="note">Busca a la vez en Deezer, iTunes, Audius, Mixcloud e Internet Archive, entiende tildes y pequeñas erratas, y solo muestra lo que coincide con el artista o el título; si una canción está en varios sitios, se queda con la mejor versión. <b>Avance 30 s:</b> Deezer e iTunes. <b>Completa:</b> Audius; descargable si el artista lo permite. <b>Sesión:</b> Mixcloud, completas. <b>Directo libre:</b> conciertos del Live Music Archive, descargables.</p>`;
@@ -345,7 +360,7 @@ async function openArtist(a){
  const res=await Promise.allSettled(jobs);const seen=new Map();errs={};
  res.forEach(r=>{if(r.status!=='fulfilled')return;r.value.forEach((t,i)=>{if(!similar(t.artist,a.name))return;const k=norm(t.artist)+'|'+cleanTitle(t.title);
   const o=seen.get(k);t.sc=100-i/10;if(!o){seen.set(k,t)}else{o.yr=o.yr||t.yr}})});
- items=[...seen.values()];shown=50;render('Canciones de '+a.name)}
+ items=[...seen.values()];items.forEach(t=>t.k='song');shown=50;render('Canciones de '+a.name)}
 
 function rowHTML(t,i){
  const cur=queue[qi]?.key===t.key,canDl=t.s==='ia'||!!t.dl;
