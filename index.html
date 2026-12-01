@@ -105,6 +105,11 @@ body.selm .selbar{display:block}
 .selbar button{height:42px;padding:0 14px;border-radius:99px;border:1px solid #3a4048;font-size:14px;font-weight:600}
 .selbar .pri{background:var(--acc);border-color:var(--acc);color:#fff}
 .selbar button:disabled{opacity:.4}
+.fsub{display:flex;gap:6px;overflow-x:auto;margin:14px 0 2px;scrollbar-width:none}
+.fsub button{flex:none;height:36px;padding:0 13px;border-radius:99px;border:1px solid #3a4048;font-size:13px;font-weight:600;white-space:nowrap}
+.fsub button[aria-pressed=true]{background:var(--acc);border-color:var(--acc);color:#fff}
+.agrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:14px 10px;overflow:visible}
+.agrid .artist{width:auto}
 .artist{position:relative}
 .arb{width:100%;text-align:center;font-size:13px;font-weight:600;line-height:1.25}
 .ah{position:absolute;top:0;right:2px;width:34px;height:34px;border-radius:50%;background:rgba(18,20,23,.88);border:1px solid #3a4048;display:grid;place-items:center;box-shadow:0 2px 8px rgba(0,0,0,.4)}
@@ -197,7 +202,7 @@ body.selm .selbar{display:block}
     <button data-s="set" aria-pressed="false">Sesiones DJ</button>
     <button data-s="live" aria-pressed="false">Directos</button>
     <button data-s="file" aria-pressed="false">Archivos</button>
-    <button data-s="fav" aria-pressed="false">♥ Favoritas<span id="nbadge"></span></button>
+    <button data-s="fav" aria-pressed="false">♥ Favoritos<span id="nbadge"></span></button>
     <button data-s="hist" aria-pressed="false">Historial</button>
   </div>
   <div class="sort" id="sort" aria-label="Ordenar">
@@ -429,16 +434,24 @@ function sorted(list){
 
 const ytLink=q=>`https://www.youtube.com/results?search_query=${encodeURIComponent(q)}`;
 let view=[];
-let curTitle;
+let curTitle,favSub='all';
 function render(title){
  curTitle=title;
  const m=$('m');
  if(type==='hist'&&!title){m.innerHTML=histHTML();bindHist(m);bindRows();return}
  if(type==='fav'&&!title){
-  view=sorted(favs);
-  m.innerHTML=newsHTML()+(favArt.length?`<div class="sec">Tus artistas <small>${favArt.length}</small></div>${artistCards(favArt)}`:'')
-   +(favs.length?`<div class="sec">Tus canciones y sesiones <small>${favs.length}</small></div><div class="list">${view.map(rowHTML).join('')}</div>`:'')
-   +(!favArt.length&&!favs.length?'<div class="empty"><b>Aún no tienes favoritos</b>Pulsa el corazón en un artista, una canción o una sesión para guardarlo aquí.</div>':'');
+  const fk=t=>t.k||kind(t);
+  const groups={song:favs.filter(t=>fk(t)==='song'),set:favs.filter(t=>fk(t)==='set'),live:favs.filter(t=>fk(t)==='live'),file:favs.filter(t=>fk(t)==='file')};
+  const subs=[['all','Todo',favArt.length+favs.length],['art','Artistas',favArt.length],['song','Canciones',groups.song.length],['set','Sesiones',groups.set.length],['live','Directos',groups.live.length],['file','Archivos',groups.file.length]];
+  let h=`<div class="fsub">${subs.map(([k,l,n])=>`<button data-fs="${k}" aria-pressed="${favSub===k}">${l} · ${n}</button>`).join('')}</div>`;
+  if(favSub==='all')h+=newsHTML();
+  if(favSub==='all'||favSub==='art')h+=favArt.length?`<div class="sec">Tus artistas <small>${favArt.length}</small></div>${favSub==='art'?artistCards(favArt).replace('class="artists"','class="artists agrid"'):artistCards(favArt)}`:(favSub==='art'?'<div class="empty"><b>Aún no tienes artistas guardados</b>Busca un artista y toca el corazón de su foto, o el botón «Guardar artista» en su página.</div>':'');
+  view=sorted(favSub==='all'?favs:favSub==='art'?[]:groups[favSub]);
+  if(favSub==='all'){for(const k of ['song','set','live','file']){const g=view.filter(t=>fk(t)===k);if(g.length)h+=`<div class="sec">${KN[k]} <small>${g.length}</small></div><div class="list">${g.map(t=>rowHTML(t,view.indexOf(t))).join('')}</div>`}}
+  else if(favSub!=='art')h+=view.length?`<div class="sec">${KN[favSub]} <small>${view.length}</small></div><div class="list">${view.map(rowHTML).join('')}</div>`:'<div class="empty"><b>Aquí aún no hay nada</b>Toca el corazón de cualquier resultado para guardarlo.</div>';
+  if(favSub==='all'&&!favArt.length&&!favs.length)h+='<div class="empty"><b>Aún no tienes favoritos</b>Pulsa el corazón en un artista, una canción o una sesión para guardarlo aquí.</div>';
+  m.innerHTML=h;
+  m.querySelectorAll('[data-fs]').forEach(b=>b.onclick=()=>{favSub=b.dataset.fs;render()});
   bindArtists(m,favArt,true);bindNews(m);bindRows();
   if(news.items.length){seenKeys=news.items.map(x=>x.key);store.set('mm_newsKeys',seenKeys);setTimeout(badge,3000)}
   return}
