@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#141414">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="Gustavo">
-<title>Gustavo</title>
+<meta name="apple-mobile-web-app-title" content="Música">
+<title>Música</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23141414'/%3E%3Ccircle cx='32' cy='32' r='20' fill='%23e8392f'/%3E%3Ccircle cx='32' cy='32' r='5' fill='%23141414'/%3E%3C/svg%3E">
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;700;800&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
@@ -186,7 +186,7 @@ body.selm .selbar{display:block}
 </head>
 <body>
 <header>
-  <h1><svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="30" fill="#141414"/><circle cx="32" cy="32" r="13" fill="#e8392f"/><circle cx="32" cy="32" r="3.5" fill="#141414"/></svg>Gustavo</h1>
+  <h1><svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="30" fill="#141414"/><circle cx="32" cy="32" r="13" fill="#e8392f"/><circle cx="32" cy="32" r="3.5" fill="#141414"/></svg>Música</h1>
   <div class="sbw"><form class="sb" id="f" role="search">
     <input id="q" type="search" placeholder="Artista o DJ (añade “en directo” o “sesión”)" aria-label="Buscar música" aria-controls="sugs" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="search">
     <button type="submit">Buscar</button>
@@ -543,7 +543,7 @@ function showNow(t){
  document.querySelectorAll('.row').forEach(r=>r.classList.toggle('on',r.dataset.k===t.key));
  if('mediaSession' in navigator){
   const art=t.img?[96,192,256,384,512].map(n=>({src:bigArt(t.img),sizes:`${n}x${n}`,type:'image/jpeg'})):[];
-  try{navigator.mediaSession.metadata=new MediaMetadata({title:t.title,artist:t.artist,album:SRCN[t.s]||'Gustavo',artwork:art})}catch{}}}
+  try{navigator.mediaSession.metadata=new MediaMetadata({title:t.title,artist:t.artist,album:SRCN[t.s]||'Música',artwork:art})}catch{}}}
 function openFull(){full.classList.add('open');full.setAttribute('aria-hidden','false')}
 function closeFull(){full.classList.remove('open');full.setAttribute('aria-hidden','true')}
 $('pOpen1').onclick=$('pOpen2').onclick=openFull;$('fClose').onclick=closeFull;
