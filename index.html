@@ -159,7 +159,7 @@ body.selm .selbar{display:block}
 .fCtl{display:flex;align-items:center;justify-content:center;gap:18px}
 .fCtl .ib{width:56px;height:56px}.fCtl .ib svg{width:28px;height:28px}.fCtl .ib:hover{background:#2a2a2a}
 .fCtl .big{width:76px;height:76px}.fCtl .big svg{width:36px;height:36px}
-.fAct{display:flex;gap:10px}
+.fAct{display:flex;flex-wrap:wrap;justify-content:center;gap:10px}
 .fAct button,.fAct a{height:44px;padding:0 16px;border-radius:99px;border:1px solid #333;color:#f2f0ec;font-size:14px;display:inline-flex;align-items:center;gap:6px;text-decoration:none}
 .fAct svg{width:18px;height:18px}
 #fMc{width:100%;max-width:520px}#fMc iframe{width:100%;height:120px;border:0;border-radius:12px}
@@ -573,7 +573,7 @@ async function playAt(i){
   showNow({...t,artist:'Cargando el concierto…'});
   try{const tr=await iaTracks(t);queue.splice(i,1,...tr);t=tr[0];toast(`Concierto con ${tr.length} pistas en cola`)}
   catch{toast('Este directo no tiene audio; paso al siguiente');return playAt(i+1)}}
- showNow(t);addPlay(t);
+ showNow(t);addPlay(t);startNP(t);
  if(t.s==='mc'){
   au.pause();pl.classList.add('mc','play');full.classList.add('mc');
   const w=`https://player-widget.mixcloud.com/widget/iframe/?hide_cover=1&light=0&autoplay=1&feed=${encodeURIComponent(t.mc)}`;
@@ -840,6 +840,42 @@ async function radioSearch(q){
  radQ=q;radRes=[];$('m').innerHTML='<div class="sec">Buscando radios…</div>'+'<div class="sk"></div>'.repeat(6);
  const [a,b]=await Promise.allSettled([rbSearch(`name=${encodeURIComponent(q)}&limit=80`),rbSearch(`tag=${encodeURIComponent(norm(q))}&limit=80`)]);
  radRes=dedupe([...(a.value||[]),...(b.value||[])]).sort((x,y)=>(y.cc==='ES')-(x.cc==='ES')||y.pop-x.pop).slice(0,120);render()}
+
+
+/* ---- Qué suena en la radio (tema y artista) ---- */
+let npTimer,npTok=0;
+const tfetch=(u,o={},ms=7000)=>{const c=new AbortController(),t=setTimeout(()=>c.abort(),ms);return fetch(u,{...o,signal:c.signal,cache:'no-store'}).finally(()=>clearTimeout(t))};
+async function npSoma(url){const m=/somafm\.com\/([a-z0-9]+?)(?:-\d+)?(?:-(?:mp3|aac|aacp))?(?:$|[\/.?])/i.exec(url);if(!m)return null;
+ const j=await (await tfetch(`https://somafm.com/songs/${m[1]}.json`)).json();const s=j.songs&&j.songs[0];return s?{artist:s.artist,title:s.title}:null}
+async function npIce(url){const u=new URL(url);const j=await (await tfetch(u.origin+'/status-json.xsl')).json();let src=j.icestats&&j.icestats.source;if(!src)return null;src=[].concat(src);
+ const m=src.find(s=>{try{return new URL(s.listenurl,u.origin).pathname===u.pathname}catch{return false}})||(src.length===1?src[0]:null);if(!m)return null;
+ if(m.artist&&m.title)return {artist:m.artist,title:m.title};return m.title?splitNP(m.title):(m.yp_currently_playing?splitNP(m.yp_currently_playing):null)}
+async function npIcy(url){const c=new AbortController(),to=setTimeout(()=>c.abort(),9000);
+ try{const r=await fetch(url,{headers:{'Icy-MetaData':'1'},signal:c.signal,cache:'no-store'});const mi=+r.headers.get('icy-metaint');if(!mi||!r.body){c.abort();return null}
+  const rd=r.body.getReader();let buf=new Uint8Array(0);
+  while(buf.length<mi+4200){const {value,done}=await rd.read();if(done)break;const n=new Uint8Array(buf.length+value.length);n.set(buf);n.set(value,buf.length);buf=n;
+   if(buf.length>mi){const L=buf[mi]*16;if(!L){c.abort();return null}if(buf.length>=mi+1+L){const meta=new TextDecoder().decode(buf.slice(mi+1,mi+1+L));c.abort();const x=/StreamTitle='(.*?)';/.exec(meta);return x&&x[1].trim()?splitNP(x[1].trim()):null}}}
+  c.abort();return null}catch{return null}finally{clearTimeout(to)}}
+function splitNP(s){s=String(s).trim();if(!s||/^(-|unknown|n\/a)$/i.test(s))return null;const i=s.indexOf(' - ');return i>0?{artist:s.slice(0,i).trim(),title:s.slice(i+3).trim()}:{artist:'',title:s}}
+async function nowPlaying(t){
+ const ways={soma:npSoma,ice:npIce,icy:npIcy};const order=t.npm?[t.npm]:[...(/somafm\.com/i.test(t.url)?['soma']:[]),'ice','icy'];
+ for(const w of order){try{const r=await ways[w](t.url);if(r&&r.title){t.npm=w;return r}}catch{}}
+ return null}
+function stopNP(){clearTimeout(npTimer);npTok++}
+function startNP(t){stopNP();if(t.s!=='rd')return;const tok=npTok;let fails=0;
+ const tick=async()=>{const np=await nowPlaying(t);if(tok!==npTok)return;
+  if(np)applyNP(t,np);else if(++fails===3&&queue[qi]?.key===t.key){$('pA').textContent=$('fA').textContent='Esta emisora no informa de qué suena'}
+  if(np||fails<3)npTimer=setTimeout(tick,np?20000:30000)};tick()}
+function applyNP(t,np){
+ if(queue[qi]?.key!==t.key)return;const key=np.artist+'|'+np.title;if(t._np===key)return;t._np=key;
+ $('pT').textContent=$('fT').textContent=np.title;
+ $('pA').textContent=$('fA').textContent=(np.artist?np.artist+' · ':'')+t.title;
+ $('fSrc').textContent='Radio en directo · '+t.title;
+ const row=document.querySelector(`#m .row[data-k="${CSS.escape(t.key)}"] .a`);if(row)row.innerHTML=`<span class="tag rd">♪ Sonando</span>${esc((np.artist?np.artist+' – ':'')+np.title)}`;
+ let b=$('fFind');if(!b){b=document.createElement('button');b.id='fFind';$('fAct').appendChild(b)}
+ b.innerHTML=`${ICS.search.replace('<svg','<svg width="18" height="18"')} Buscar este tema`;
+ b.onclick=()=>{const q=((np.artist||'')+' '+np.title).trim();closeFull();setType('song');$('q').value=q;run(q)};
+ if('mediaSession' in navigator){try{navigator.mediaSession.metadata=new MediaMetadata({title:np.title,artist:np.artist||t.title,album:t.title,artwork:t.img?[{src:t.img,sizes:'512x512'}]:[]})}catch{}}}
 
 function setType(s){if(selMode)setSel(false);type=s;document.querySelectorAll('#chips button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.s===s))}
 $('chips').onclick=e=>{const b=e.target.closest('button');if(!b)return;setType(b.dataset.s);if(type==='radio'){radQ='';render();loadRadios(false);return}if(type==='fav'||type==='hist'||!lastQ)render();else run(lastQ)};
