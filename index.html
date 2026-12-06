@@ -264,7 +264,7 @@ const ICON={
  dl:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11m0 0 4.5-4.5M12 15l-4.5-4.5M5 20h14"/></svg>',
  heart:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/></svg>',
  ext:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>'};
-const TAG={rd:'<span class="tag rd">● En directo</span>',up:'<span class="tag up">Archivo de usuario</span>',it:'<span class="tag it">Avance 30 s</span>',dz:'<span class="tag dz">Avance 30 s</span>',au:'<span class="tag au">Completa</span>',ia:'<span class="tag ia">Directo libre</span>',mc:'<span class="tag mc">Sesión</span>'};
+const TAG={rd:'<span class="tag rd">Radio</span>',up:'<span class="tag up">Archivo de usuario</span>',it:'<span class="tag it">Avance 30 s</span>',dz:'<span class="tag dz">Avance 30 s</span>',au:'<span class="tag au">Completa</span>',ia:'<span class="tag ia">Directo libre</span>',mc:'<span class="tag mc">Sesión</span>'};
 const LIVE=/\b(live|directo|en vivo|vivo|concierto|concert|unplugged|acustico|acoustic|session|sessions|tour|festival)\b/;
 const SET=/\b(mix|set|session|sesion|dj|podcast|b2b|boiler|essential|radio show|live set|liveset|showcase)\b/;
 const PRI={au:4,ia:3,mc:3,dz:2,it:1};
@@ -807,11 +807,15 @@ async function loadRadios(force){
   wd:sortP(dedupe(wd.filter(r=>r.cc!=='ES'))).slice(0,120)};
  store.set('mm_radios',radios);radBusy=false;if(type==='radio')render()}
 const FLAG=cc=>cc&&cc.length===2?String.fromCodePoint(...[...cc.toUpperCase()].map(c=>127397+c.charCodeAt(0))):'';
+const RTYPES=[[/\btechno\b/,'Techno',1],[/\b(tech house|deep house|house)\b/,'House',1],[/\btrance\b/,'Trance',1],[/\b(drum and bass|drum n bass|dnb|jungle)\b/,'Drum & bass',1],[/\b(ambient|chillout|chill out|chill|lounge|downtempo)\b/,'Chill / ambient',1],[/\b(edm|dance|electro|electronic|electronica|club|minimal|progressive|trance|dubstep|hardstyle|ibiza)\b/,'Electrónica',1],
+ [/\b(rock|metal|punk|grunge)\b/,'Rock',0],[/\b(jazz|blues|soul|funk)\b/,'Jazz / soul',0],[/\b(classical|clasica|classic music|opera|orchestra)\b/,'Clásica',0],[/\b(hip hop|hiphop|rap|urban|urbana|reggaeton|trap)\b/,'Urbana',0],[/\b(latin|latina|latino|salsa|bachata|cumbia)\b/,'Latina',0],
+ [/\b(flamenco|copla|rumba|espanola|musica espanola)\b/,'Española',0],[/\b(70s|80s|90s|00s|oldies|retro|clasicos|golden)\b/,'Clásicos / retro',0],[/\b(indie|alternative|alternativa)\b/,'Indie',0],[/\b(pop|hits|top 40|top40|chart|exitos)\b/,'Pop / éxitos',0],[/\b(reggae|ska)\b/,'Reggae',0],[/\b(country|folk)\b/,'Folk / country',0]];
+function rTag(r){const s=norm((r.artist.split(' — ')[0]||'')+' '+r.title);for(const [re,l,e] of RTYPES)if(re.test(s))return `<span class="tag ${e?'mc':'ia'}">${l}</span>`;return '<span class="tag ia">Variada</span>'}
 function radioRow(r,i,list){
  const on=queue[qi]?.key===r.key;
  return `<div class="row${on?' on':''}" data-k="${esc(r.key)}"><span class="ck"></span>
   ${r.img?`<img src="${esc(r.img)}" alt="" loading="lazy" onerror="this.replaceWith(Object.assign(document.createElement('div'),{className:'ph rdph',textContent:'📻'}))">`:'<div class="ph rdph">📻</div>'}
-  <button style="text-align:left;min-height:44px" data-rp="${i}" aria-label="Escuchar ${esc(r.title)}"><div class="t">${esc(r.title)}</div><div class="a"><span class="tag rd">● Directo</span>${esc(FLAG(r.cc))} ${esc(r.artist.split(' — ')[0]||r.artist)}</div></button>
+  <button style="text-align:left;min-height:44px" data-rp="${i}" aria-label="Escuchar ${esc(r.title)}"><div class="t">${esc(r.title)}</div><div class="a">${rTag(r)}${esc(FLAG(r.cc))} ${esc(r.artist.split(' — ')[0]||r.artist)}</div></button>
   <div class="acts"><button class="ib${isFavRad(r)?' fav':''}" data-rf="${i}" aria-label="Radio favorita">${ICON.heart}</button>${r.link?`<a class="ib" href="${esc(r.link)}" target="_blank" rel="noopener" aria-label="Web de la radio">${ICON.ext}</a>`:''}</div></div>`}
 function radioHTML(){
  const subs=[['el','Electrónica',radios.el.length],['es','España',radios.es.length],['wd','Mundo',radios.wd.length],['fav','Mis radios',favRad.length]];
