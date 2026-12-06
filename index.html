@@ -124,6 +124,8 @@ body.selm .selbar{display:block}
 .artist img{width:84px;height:84px;margin:0 auto 6px;border-radius:50%;object-fit:cover;display:block;outline:1px solid rgba(0,0,0,.1);outline-offset:-1px}
 .canon{font-size:14px;color:var(--mute);margin:12px 0 0}.canon b{color:var(--ink)}
 .vm{width:100%;height:48px;border-radius:var(--r);border:1px solid var(--line);background:var(--card);font-weight:600;margin-top:10px}
+.tag.rd{background:#3a1916;color:#ff8a80}
+.rdph{display:grid;place-items:center;font-size:24px}
 .tag.dz{background:light-dark(#fbe7f1,#3a1729);color:light-dark(#a3245f,#f0a6c8)}
 .more{display:flex;flex-wrap:wrap;gap:8px;margin:18px 0 0}
 .note{font-size:12px;color:var(--mute);margin:20px 0 8px;line-height:1.45}
@@ -204,6 +206,7 @@ body.selm .selbar{display:block}
     <button data-s="file" aria-pressed="false">Archivos</button>
     <button data-s="fav" aria-pressed="false">♥ Favoritos<span id="nbadge"></span></button>
     <button data-s="hist" aria-pressed="false">Historial</button>
+    <button data-s="radio" aria-pressed="false">📻 Radios</button>
   </div>
   <div class="sort" id="sort" aria-label="Ordenar">
     <span>Ordenar:</span>
@@ -261,7 +264,7 @@ const ICON={
  dl:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11m0 0 4.5-4.5M12 15l-4.5-4.5M5 20h14"/></svg>',
  heart:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/></svg>',
  ext:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>'};
-const TAG={up:'<span class="tag up">Archivo de usuario</span>',it:'<span class="tag it">Avance 30 s</span>',dz:'<span class="tag dz">Avance 30 s</span>',au:'<span class="tag au">Completa</span>',ia:'<span class="tag ia">Directo libre</span>',mc:'<span class="tag mc">Sesión</span>'};
+const TAG={rd:'<span class="tag rd">● En directo</span>',up:'<span class="tag up">Archivo de usuario</span>',it:'<span class="tag it">Avance 30 s</span>',dz:'<span class="tag dz">Avance 30 s</span>',au:'<span class="tag au">Completa</span>',ia:'<span class="tag ia">Directo libre</span>',mc:'<span class="tag mc">Sesión</span>'};
 const LIVE=/\b(live|directo|en vivo|vivo|concierto|concert|unplugged|acustico|acoustic|session|sessions|tour|festival)\b/;
 const SET=/\b(mix|set|session|sesion|dj|podcast|b2b|boiler|essential|radio show|live set|liveset|showcase)\b/;
 const PRI={au:4,ia:3,mc:3,dz:2,it:1};
@@ -401,6 +404,7 @@ async function resolveArtists(q){
 let curQ='';
 async function run(raw){
  raw=raw.trim();if(!raw){render();return}
+ if(type==='radio'){addHist(raw);return radioSearch(raw)}
  const P=parse(raw);
  if(type==='fav'||type==='hist')setType(P.t||'all');
  else if(P.t&&type!==P.t){setType(P.t);toast(P.t==='live'?`Busco directos de “${P.q}”`:`Busco sesiones de “${P.q}”`)}
@@ -439,6 +443,7 @@ function render(title){
  curTitle=title;
  const m=$('m');
  if(type==='hist'&&!title){m.innerHTML=histHTML();bindHist(m);bindRows();return}
+ if(type==='radio'&&!title){m.innerHTML=radioHTML();bindRadio(m);return}
  if(type==='fav'&&!title){
   const fk=t=>t.k||kind(t);
   const groups={song:favs.filter(t=>fk(t)==='song'),set:favs.filter(t=>fk(t)==='set'),live:favs.filter(t=>fk(t)==='live'),file:favs.filter(t=>fk(t)==='file')};
@@ -545,7 +550,7 @@ async function download(t,btn){
 /* ---- Reproductor (con controles en la pantalla de bloqueo) ---- */
 const au=$('au'),pl=$('pl'),full=$('full');
 const bigArt=u=>String(u||'').replace('300x300','600x600').replace('/250x250-','/500x500-');
-const SRCN={it:'Avance de iTunes',dz:'Avance de Deezer',au:'Completa · Audius',ia:'Directo · Live Music Archive',mc:'Sesión · Mixcloud'};
+const SRCN={rd:'Radio en directo',it:'Avance de iTunes',dz:'Avance de Deezer',au:'Completa · Audius',ia:'Directo · Live Music Archive',mc:'Sesión · Mixcloud'};
 function showNow(t){
  pl.classList.add('show');$('pT').textContent=$('fT').textContent=t.title;$('pA').textContent=$('fA').textContent=t.artist;
  $('pImg').src=t.img||'';$('fImg').src=bigArt(t.img);$('fSrc').textContent=SRCN[t.s]||'Reproduciendo';
@@ -588,7 +593,7 @@ let seeking=false,lastPos=0;
 function posState(){if(!('mediaSession' in navigator)||!navigator.mediaSession.setPositionState)return;const d=au.duration;if(!d||!isFinite(d))return;
  try{navigator.mediaSession.setPositionState({duration:d,playbackRate:au.playbackRate||1,position:Math.min(au.currentTime,d)})}catch{}}
 au.onloadedmetadata=posState;
-au.ontimeupdate=()=>{const d=au.duration||0,c=au.currentTime;$('cur').textContent=$('fCur').textContent=fmt(c);$('dur').textContent=$('fDur').textContent=fmt(d);
+au.ontimeupdate=()=>{const live=!isFinite(au.duration);const d=live?0:(au.duration||0),c=au.currentTime;$('cur').textContent=$('fCur').textContent=fmt(c);$('dur').textContent=$('fDur').textContent=live?'EN DIRECTO':fmt(d);
  if(d&&!seeking){$('seek').value=$('fSeek').value=c/d*100}
  if(Math.abs(c-lastPos)>5){lastPos=c;posState()}};
 for(const id of ['seek','fSeek']){$(id).oninput=()=>{seeking=true};$(id).onchange=()=>{if(au.duration)au.currentTime=$(id).value/100*au.duration;seeking=false;posState()}}
@@ -763,8 +768,77 @@ $('sDl').onclick=async()=>{
  for(const f of files){await download(f,dummy);await new Promise(r=>setTimeout(r,900))}}
 selUpd();
 
+
+/* ---- Radios en directo (Radio Browser: emisoras públicas, solo musicales y con enlace seguro) ---- */
+const RB=['https://de1.api.radio-browser.info','https://de2.api.radio-browser.info','https://fi1.api.radio-browser.info'];
+async function rb(path){for(const h of RB){try{return await getJSON(h+path)}catch{}}throw new Error('radios')}
+const NOMUS=/\b(news|noticias|talk|deportes?|sports?|futbol|football|religio|catol|christian|cristian|evangel|iglesia|church|bible|biblia|gospel|sermon|politic|informativ|tertulia|podcast|comedy|humor|educa|weather|traffic|islam|quran|coran|radio maria|esperanza)\b/;
+const TALK=/^(cadena ser|ser |onda cero|cope|esradio|es radio|rne$|rne 1|rne radio 1|radio nacional|radio 5|radio marca|marca|catalunya radio|rac ?1|radio euskadi|euskadi irratia|canal sur radio|radio galega|onda madrid|apunt radio|aragon radio|radio intereconomia|capital radio|radio libertad|radio voz|bbc radio 4|bbc radio 5|bbc world|npr|cnn|bloomberg|france info|france inter|lbc|talksport)/;
+const ELEC=/\b(electronic|electronica|electro|techno|tech house|house|deep house|progressive|trance|edm|dance|drum and bass|dnb|drum n bass|jungle|dubstep|minimal|ambient|chillout|chill out|lounge|downtempo|breakbeat|hardstyle|club|dj|garage|idm|synthwave|disco|balearic|ibiza)\b/;
+const isMusic=s=>{const n=norm(s.name),t=norm(s.tags);return !TALK.test(n)&&!NOMUS.test(n)&&!NOMUS.test(t)};
+const rbMap=s=>({key:'rd'+s.stationuuid,s:'rd',uuid:s.stationuuid,title:(s.name||'').trim(),artist:[(s.tags||'').split(',').filter(Boolean).slice(0,3).join(' · '),s.country].filter(Boolean).join(' — ')||'Radio',
+ img:s.favicon&&/^https:/.test(s.favicon)?s.favicon:'',url:s.url_resolved||s.url,link:s.homepage||'',pop:s.clickcount||0,votes:s.votes||0,cc:s.countrycode,br:s.bitrate,el:ELEC.test(norm(s.tags+' '+s.name)),dur:0});
+const okStream=s=>!s.hls&&/^https:/.test(s.url_resolved||'')&&s.lastcheckok!==0&&!/\.m3u8/i.test(s.url_resolved||'');
+const BASE='hidebroken=true&is_https=true&order=clickcount&reverse=true';
+async function rbSearch(q){return (await rb(`/json/stations/search?${q}&${BASE}`)).filter(okStream).filter(isMusic).map(rbMap)}
+const TOPEL=['SomaFM Groove Salad','SomaFM Beat Blender','SomaFM The Trip','SomaFM Fluid','SomaFM Space Station','SomaFM DEF CON','NTS Radio','Ibiza Global Radio','Ibiza Live Radio','Frisky Radio','Proton Radio','FIP Electro','Radio Record','Loca FM','Flaix FM','Ibiza Sonica','Deep House Radio','Tomorrowland One World Radio'];
+let radios={es:[],el:[],wd:[],top:[],at:0},radSub=store.get('mm_radSub','el'),radBusy=false,radQ='',radRes=[];
+let favRad=store.get('mm_favRad',[]);
+const isFavRad=r=>favRad.some(x=>x.key===r.key);
+function dedupe(list){const m=new Map();for(const r of list){const k=norm(r.title).replace(/ (radio|fm)$/,'');const o=m.get(k);if(!o||r.pop>o.pop)m.set(k,r)}return [...m.values()]}
+async function loadRadios(force){
+ if(radBusy)return;const cache=store.get('mm_radios',null);
+ if(!force&&cache&&Date.now()-cache.at<864e5){radios=cache;if(type==='radio')render();return}
+ radBusy=true;if(type==='radio')render();
+ const elTags=['electronic','techno','house','deep house','trance','edm','drum and bass','minimal','progressive house','chillout','dance','electro'];
+ const jobs=[
+  rbSearch('countrycode=ES&limit=300'),
+  ...elTags.map(t=>rbSearch(`tag=${encodeURIComponent(t)}&limit=60`)),
+  rbSearch('countrycode=ES&tagList=dance&limit=60'),rbSearch('countrycode=ES&tagList=electronic&limit=60'),
+  rbSearch('limit=400'),
+  ...TOPEL.map(n=>rbSearch(`name=${encodeURIComponent(n)}&limit=3`))];
+ const res=await Promise.allSettled(jobs);const v=i=>res[i].status==='fulfilled'?res[i].value:[];
+ const es=v(0),el=elTags.flatMap((_,i)=>v(1+i)),esEl=[...v(1+elTags.length),...v(2+elTags.length)],wd=v(3+elTags.length),top=TOPEL.flatMap((_,i)=>v(4+elTags.length+i).slice(0,1));
+ if(!es.length&&!el.length&&!wd.length){radBusy=false;if(cache)radios=cache;if(type==='radio'){render();toast('No he podido cargar las radios ahora')}return}
+ const sortP=l=>l.sort((a,b)=>b.pop-a.pop);
+ radios={at:Date.now(),
+  es:sortP(dedupe(es)).slice(0,120),
+  el:[...dedupe(top),...sortP(dedupe([...esEl,...el,...es.filter(r=>r.el)])).filter(r=>!top.some(t=>t.key===r.key))].slice(0,150),
+  wd:sortP(dedupe(wd.filter(r=>r.cc!=='ES'))).slice(0,120)};
+ store.set('mm_radios',radios);radBusy=false;if(type==='radio')render()}
+const FLAG=cc=>cc&&cc.length===2?String.fromCodePoint(...[...cc.toUpperCase()].map(c=>127397+c.charCodeAt(0))):'';
+function radioRow(r,i,list){
+ const on=queue[qi]?.key===r.key;
+ return `<div class="row${on?' on':''}" data-k="${esc(r.key)}"><span class="ck"></span>
+  ${r.img?`<img src="${esc(r.img)}" alt="" loading="lazy" onerror="this.replaceWith(Object.assign(document.createElement('div'),{className:'ph rdph',textContent:'📻'}))">`:'<div class="ph rdph">📻</div>'}
+  <button style="text-align:left;min-height:44px" data-rp="${i}" aria-label="Escuchar ${esc(r.title)}"><div class="t">${esc(r.title)}</div><div class="a"><span class="tag rd">● Directo</span>${esc(FLAG(r.cc))} ${esc(r.artist.split(' — ')[0]||r.artist)}</div></button>
+  <div class="acts"><button class="ib${isFavRad(r)?' fav':''}" data-rf="${i}" aria-label="Radio favorita">${ICON.heart}</button>${r.link?`<a class="ib" href="${esc(r.link)}" target="_blank" rel="noopener" aria-label="Web de la radio">${ICON.ext}</a>`:''}</div></div>`}
+function radioHTML(){
+ const subs=[['el','Electrónica',radios.el.length],['es','España',radios.es.length],['wd','Mundo',radios.wd.length],['fav','Mis radios',favRad.length]];
+ let h=`<div class="fsub">${subs.map(([k,l,n])=>`<button data-rs="${k}" aria-pressed="${radSub===k&&!radQ}">${l}${n?' · '+n:''}</button>`).join('')}</div>`;
+ if(radQ)h+=`<div class="sec">Radios que coinciden con “${esc(radQ)}” <small>${radRes.length}</small></div><button class="link" id="rclr" style="margin:-4px 0 6px">Ver todas las radios</button>`;
+ const list=radQ?radRes:radSub==='fav'?favRad:radios[radSub]||[];
+ if(radBusy&&!list.length)return h+'<div class="sec">Cargando radios…</div>'+'<div class="sk"></div>'.repeat(6);
+ const T={el:'Lo mejor de la electrónica (España y mundo)',es:'Radios musicales de España',wd:'Selección mundial: las más escuchadas',fav:'Tus radios guardadas'};
+ if(!radQ)h+=`<div class="nwh"><div class="sec">${T[radSub]} <small>${list.length}</small></div>${radSub!=='fav'?`<button class="upd" id="rupd">${radBusy?'…':'Actualizar'}</button>`:''}</div>`;
+ if(!list.length)h+=radSub==='fav'&&!radQ?'<div class="empty"><b>Aún no tienes radios guardadas</b>Toca el corazón de cualquier radio para tenerla aquí.</div>':'<div class="empty"><b>No hay radios que coincidan</b>Prueba con un estilo: techno, house, trance, rock, jazz…</div>';
+ else h+=`<div class="list">${list.map((r,i)=>radioRow(r,i,list)).join('')}</div>`;
+ h+='<p class="note">Solo emisoras musicales, sin noticias, deportes ni tertulias. Datos de Radio Browser, el directorio libre de radios de internet; la lista se renueva una vez al día. Busca arriba un estilo o un nombre (por ejemplo “techno” o “Ibiza”) para encontrar más.</p>';
+ view=list;return h}
+function bindRadio(m){
+ const list=view;
+ m.querySelectorAll('[data-rs]').forEach(b=>b.onclick=()=>{radSub=b.dataset.rs;radQ='';store.set('mm_radSub',radSub);render()});
+ m.querySelectorAll('[data-rp]').forEach(b=>b.onclick=()=>{if(selMode){const t=list[+b.dataset.rp];sel.has(t.key)?sel.delete(t.key):sel.add(t.key);b.closest('.row').classList.toggle('sel',sel.has(t.key));selUpd();return}queue=list.slice();playAt(+b.dataset.rp)});
+ m.querySelectorAll('[data-rf]').forEach(b=>b.onclick=()=>{const r=list[+b.dataset.rf];if(isFavRad(r)){favRad=favRad.filter(x=>x.key!==r.key);toast('Radio quitada')}else{favRad.unshift({...r});toast('Radio guardada en Mis radios')}store.set('mm_favRad',favRad);b.classList.toggle('fav',isFavRad(r));if(radSub==='fav'&&!radQ)render()});
+ if($('rupd'))$('rupd').onclick=()=>loadRadios(true);
+ if($('rclr'))$('rclr').onclick=()=>{radQ='';render()}}
+async function radioSearch(q){
+ radQ=q;radRes=[];$('m').innerHTML='<div class="sec">Buscando radios…</div>'+'<div class="sk"></div>'.repeat(6);
+ const [a,b]=await Promise.allSettled([rbSearch(`name=${encodeURIComponent(q)}&limit=80`),rbSearch(`tag=${encodeURIComponent(norm(q))}&limit=80`)]);
+ radRes=dedupe([...(a.value||[]),...(b.value||[])]).sort((x,y)=>(y.cc==='ES')-(x.cc==='ES')||y.pop-x.pop).slice(0,120);render()}
+
 function setType(s){if(selMode)setSel(false);type=s;document.querySelectorAll('#chips button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.s===s))}
-$('chips').onclick=e=>{const b=e.target.closest('button');if(!b)return;setType(b.dataset.s);if(type==='fav'||type==='hist'||!lastQ)render();else run(lastQ)};
+$('chips').onclick=e=>{const b=e.target.closest('button');if(!b)return;setType(b.dataset.s);if(type==='radio'){radQ='';render();loadRadios(false);return}if(type==='fav'||type==='hist'||!lastQ)render();else run(lastQ)};
 sortBy=store.get('mm_sort','new');document.querySelectorAll('#sort button').forEach(x=>x.setAttribute('aria-pressed',x.dataset.o===sortBy));
 $('sort').onclick=e=>{const b=e.target.closest('button');if(!b)return;sortBy=b.dataset.o;store.set('mm_sort',sortBy);document.querySelectorAll('#sort button').forEach(x=>x.setAttribute('aria-pressed',x===b));shown=50;render(curTitle)};
 $('f').onsubmit=e=>{e.preventDefault();hideSugs();$('q').blur();run($('q').value)};
