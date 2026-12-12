@@ -205,6 +205,7 @@ body.selm .selbar{display:block}
   </form><div class="sugs" id="sugs" role="listbox" aria-label="Sugerencias"></div></div>
   <div class="chips" id="chips">
     <button data-s="radio" aria-pressed="false">📻 Radios</button>
+    <button data-s="talk" aria-pressed="false">🎙️ Generalistas</button>
     <button data-s="all" aria-pressed="true">Todo</button>
     <button data-s="song" aria-pressed="false">Canciones</button>
     <button data-s="set" aria-pressed="false">Sesiones DJ</button>
@@ -520,10 +521,10 @@ async function refreshAll(){
  const jobs=[];let msg='';
  try{
   if(type==='radio'){
-   const before=new Set((radios.es||[]).concat(radios.el||[],radios.wd||[]).map(r=>r.key));
+   const all=()=>radMode==='gen'?[...radG.ges,...radG.gdep,...radG.gwd]:(radios.es||[]).concat(radios.el||[],radios.wd||[]);const before=new Set(all().map(r=>r.key));
    await loadRadios(true);
    if(radQ)await radioSearch(radQ);
-   const after=(radios.es||[]).concat(radios.el||[],radios.wd||[]);
+   const after=all();
    const n=before.size?after.filter(r=>!before.has(r.key)).length:0;
    msg=n?`${n} radios nuevas`:'Radios actualizadas';
   }else if(type==='fav'||type==='hist'){
@@ -813,12 +814,45 @@ const rbMap=s=>({key:'rd'+s.stationuuid,s:'rd',uuid:s.stationuuid,title:(s.name|
 const okStream=s=>!s.hls&&/^https:/.test(s.url_resolved||'')&&s.lastcheckok!==0&&!/\.m3u8/i.test(s.url_resolved||'');
 const BASE='hidebroken=true&is_https=true&order=clickcount&reverse=true';
 async function rbSearch(q){return (await rb(`/json/stations/search?${q}&${BASE}`)).filter(okStream).filter(isMusic).map(rbMap)}
+/* Radios generalistas (noticias, tertulias, deportes): lista aparte, nunca mezclada con las musicales */
+const RELIG=/\b(religio|catol|christian|cristian|evangel|iglesia|church|bible|biblia|gospel|sermon|islam|quran|coran|radio maria|esperanza|adventist)\b/;
+const GENT=/\b(news|noticias|talk|deportes?|sports?|futbol|football|informativ|tertulia|politic|actualidad|generalista|public radio|current affairs|culture|cultura)\b/;
+const isGen=s=>{const n=norm(s.name),t=norm(s.tags);return !RELIG.test(n)&&!RELIG.test(t)&&(TALK.test(n)||GENT.test(n)||GENT.test(t))};
+async function rbSearchG(q,any){return (await rb(`/json/stations/search?${q}&${BASE}`)).filter(okStream).filter(s=>any?!RELIG.test(norm(s.name+' '+s.tags)):isGen(s)).map(s=>({...rbMap(s),g:1}))}
+const GEN_ES=['Cadena SER','COPE','Onda Cero','RNE Radio 1','Radio 5','esRadio','Catalunya Radio','RAC1','Canal Sur Radio','Radio Euskadi','Onda Madrid','Radio Galega','Aragon Radio','Radio Exterior','Radio Castilla-La Mancha','Onda Vasca','Capital Radio','Radio Intereconomia'];
+const GEN_DEP=['Radio Marca','COPE Deportes','SER Deportivos','Radioestadio','Onda Cero Deportes','RAC1 Deportes','Radio Marca Barcelona'];
+const GEN_WD=['BBC World Service','BBC Radio 4','BBC Radio 5 Live','NPR','France Info','France Inter','RFI','Deutschlandfunk','Rai Radio 1','LBC','talkSPORT','ABC News','CBC Radio One','TSF','Radio Continental','Cadena 3','W Radio','Radio Mitre'];
+const GTYPES=[[/\b(deportes?|sports?|futbol|football|marca|talksport|radioestadio|5 live)\b/,'Deportes'],[/\b(news|noticias|informativ|info|world service|radio 5|current affairs)\b/,'Noticias'],[/\b(culture|cultura|radio 4|france inter)\b/,'Cultura'],[/\b(talk|tertulia|politic|actualidad)\b/,'Tertulia']];
+function gTag(r){const s=norm(r.title+' '+r.artist);for(const [re,l] of GTYPES)if(re.test(s))return `<span class="tag it">${l}</span>`;return '<span class="tag it">Generalista</span>'}
+let radMode='mus',radG={ges:[],gdep:[],gwd:[],at:0},radSubG=store.get('mm_radSubG','ges'),genBusy=false;
+async function loadGen(force){
+ if(genBusy)return;const cache=store.get('mm_radiosG',null);
+ if(!force&&cache&&Date.now()-cache.at<864e5){radG=cache;if(type==='radio')render();return}
+ genBusy=true;if(type==='radio')render();
+ const one=(n,cc)=>rbSearchG(`name=${encodeURIComponent(n)}${cc?'&countrycode='+cc:''}&limit=5`,true).then(l=>l.slice(0,1));
+ const jobs=[
+  ...GEN_ES.map(n=>one(n,'ES')),...GEN_DEP.map(n=>one(n,'ES')),...GEN_WD.map(n=>one(n)),
+  rbSearchG('countrycode=ES&limit=500'),
+  rbSearchG('tagList=sports&limit=80'),rbSearchG('countrycode=ES&tag=deportes&limit=60'),
+  rbSearchG('tag=news&limit=150'),rbSearchG('tag=talk&limit=100')];
+ const res=await Promise.allSettled(jobs);const v=i=>res[i].status==='fulfilled'?res[i].value:[];
+ let k=0;const take=n=>{const o=[];for(let i=0;i<n;i++)o.push(...v(k++));return o};
+ const nEs=take(GEN_ES.length),nDep=take(GEN_DEP.length),nWd=take(GEN_WD.length),es=v(k++),sp=v(k++),spEs=v(k++),nw=v(k++),tk=v(k++);
+ if(![nEs,nDep,nWd,es,sp,nw].some(l=>l.length)){genBusy=false;if(cache)radG=cache;if(type==='radio'){render();toast('No he podido cargar las radios ahora')}return}
+ const sortP=l=>l.sort((a,b)=>b.pop-a.pop),isSp=r=>/^Deportes/.test(gTag(r).replace(/<[^>]+>/g,''));
+ const merge=(top,rest,n)=>{const t=dedupe(top);return [...t,...sortP(dedupe(rest)).filter(r=>!t.some(x=>x.key===r.key))].slice(0,n)};
+ radG={at:Date.now(),
+  ges:merge(nEs,es.filter(r=>!isSp(r)),100),
+  gdep:merge(nDep,[...spEs,...es.filter(isSp),...sp],100),
+  gwd:merge(nWd.filter(r=>r.cc!=='ES'),[...nw,...tk].filter(r=>r.cc!=='ES'),120)};
+ store.set('mm_radiosG',radG);genBusy=false;if(type==='radio')render()}
 const TOPEL=['SomaFM Groove Salad','SomaFM Beat Blender','SomaFM The Trip','SomaFM Fluid','SomaFM Space Station','SomaFM DEF CON','NTS Radio','Ibiza Global Radio','Ibiza Live Radio','Frisky Radio','Proton Radio','FIP Electro','Radio Record','Loca FM','Flaix FM','Ibiza Sonica','Deep House Radio','Tomorrowland One World Radio'];
 let radios={es:[],el:[],wd:[],top:[],at:0},radSub=store.get('mm_radSub','el'),radBusy=false,radQ='',radRes=[];
 let favRad=store.get('mm_favRad',[]);
 const isFavRad=r=>favRad.some(x=>x.key===r.key);
 function dedupe(list){const m=new Map();for(const r of list){const k=norm(r.title).replace(/ (radio|fm)$/,'');const o=m.get(k);if(!o||r.pop>o.pop)m.set(k,r)}return [...m.values()]}
 async function loadRadios(force){
+ if(radMode==='gen')return loadGen(force);
  if(radBusy)return;const cache=store.get('mm_radios',null);
  if(!force&&cache&&Date.now()-cache.at<864e5){radios=cache;if(type==='radio')render();return}
  radBusy=true;if(type==='radio')render();
@@ -847,30 +881,32 @@ function radioRow(r,i,list){
  const on=queue[qi]?.key===r.key;
  return `<div class="row${on?' on':''}" data-k="${esc(r.key)}"><span class="ck"></span>
   ${r.img?`<img src="${esc(r.img)}" alt="" loading="lazy" onerror="this.replaceWith(Object.assign(document.createElement('div'),{className:'ph rdph',textContent:'📻'}))">`:'<div class="ph rdph">📻</div>'}
-  <button style="text-align:left;min-height:44px" data-rp="${i}" aria-label="Escuchar ${esc(r.title)}"><div class="t">${esc(r.title)}</div><div class="a">${rTag(r)}${esc(FLAG(r.cc))} ${esc(r.artist.split(' — ')[0]||r.artist)}</div></button>
+  <button style="text-align:left;min-height:44px" data-rp="${i}" aria-label="Escuchar ${esc(r.title)}"><div class="t">${esc(r.title)}</div><div class="a">${r.g?gTag(r):rTag(r)}${esc(FLAG(r.cc))} ${esc(r.artist.split(' — ')[0]||r.artist)}</div></button>
   <div class="acts"><button class="ib${isFavRad(r)?' fav':''}" data-rf="${i}" aria-label="Radio favorita">${ICON.heart}</button>${r.link?`<a class="ib" href="${esc(r.link)}" target="_blank" rel="noopener" aria-label="Web de la radio">${ICON.ext}</a>`:''}</div></div>`}
 function radioHTML(){
- const subs=[['el','Electrónica',radios.el.length],['es','España',radios.es.length],['wd','Mundo',radios.wd.length],['fav','Mis radios',favRad.length]];
- let h=`<div class="fsub">${subs.map(([k,l,n])=>`<button data-rs="${k}" aria-pressed="${radSub===k&&!radQ}">${l}${n?' · '+n:''}</button>`).join('')}</div>`;
+ const G=radMode==='gen',cur=G?radSubG:radSub,favM=favRad.filter(r=>!r.g),favG=favRad.filter(r=>r.g),busy=G?genBusy:radBusy;
+ const subs=G?[['ges','España',radG.ges.length],['gdep','Deportes',radG.gdep.length],['gwd','Mundo',radG.gwd.length],['gfav','Mis generalistas',favG.length]]
+  :[['el','Electrónica',radios.el.length],['es','España',radios.es.length],['wd','Mundo',radios.wd.length],['fav','Mis radios',favM.length]];
+ let h=`<div class="fsub">${subs.map(([k,l,n])=>`<button data-rs="${k}" aria-pressed="${cur===k&&!radQ}">${l}${n?' · '+n:''}</button>`).join('')}</div>`;
  if(radQ)h+=`<div class="sec">Radios que coinciden con “${esc(radQ)}” <small>${radRes.length}</small></div><button class="link" id="rclr" style="margin:-4px 0 6px">Ver todas las radios</button>`;
- const list=radQ?radRes:radSub==='fav'?favRad:radios[radSub]||[];
- if(radBusy&&!list.length)return h+'<div class="sec">Cargando radios…</div>'+'<div class="sk"></div>'.repeat(6);
- const T={el:'Lo mejor de la electrónica (España y mundo)',es:'Radios musicales de España',wd:'Selección mundial: las más escuchadas',fav:'Tus radios guardadas'};
- if(!radQ)h+=`<div class="nwh"><div class="sec">${T[radSub]} <small>${list.length}</small></div>${radSub!=='fav'?`<button class="upd" id="rupd">${radBusy?'…':'Actualizar'}</button>`:''}</div>`;
- if(!list.length)h+=radSub==='fav'&&!radQ?'<div class="empty"><b>Aún no tienes radios guardadas</b>Toca el corazón de cualquier radio para tenerla aquí.</div>':'<div class="empty"><b>No hay radios que coincidan</b>Prueba con un estilo: techno, house, trance, rock, jazz…</div>';
+ const list=radQ?radRes:cur==='fav'?favM:cur==='gfav'?favG:(G?radG:radios)[cur]||[];
+ if(busy&&!list.length)return h+'<div class="sec">Cargando radios…</div>'+'<div class="sk"></div>'.repeat(6);
+ const T={el:'Lo mejor de la electrónica (España y mundo)',es:'Radios musicales de España',wd:'Selección mundial: las más escuchadas',fav:'Tus radios guardadas',ges:'Generalistas de España: noticias y tertulias',gdep:'Radio deportiva',gwd:'Generalistas del mundo',gfav:'Tus generalistas guardadas'};
+ if(!radQ)h+=`<div class="nwh"><div class="sec">${T[cur]} <small>${list.length}</small></div>${!/fav/.test(cur)?`<button class="upd" id="rupd">${busy?'…':'Actualizar'}</button>`:''}</div>`;
+ if(!list.length)h+=/fav/.test(cur)&&!radQ?'<div class="empty"><b>Aún no tienes radios guardadas</b>Toca el corazón de cualquier radio para tenerla aquí.</div>':(G?'<div class="empty"><b>No hay radios que coincidan</b>Prueba con un nombre: SER, COPE, Onda Cero, Marca, BBC…</div>':'<div class="empty"><b>No hay radios que coincidan</b>Prueba con un estilo: techno, house, trance, rock, jazz…</div>');
  else h+=`<div class="list">${list.map((r,i)=>radioRow(r,i,list)).join('')}</div>`;
- h+='<p class="note">Solo emisoras musicales, sin noticias, deportes ni tertulias. Datos de Radio Browser, el directorio libre de radios de internet; la lista se renueva una vez al día. Busca arriba un estilo o un nombre (por ejemplo “techno” o “Ibiza”) para encontrar más.</p>';
+ h+=G?'<p class="note">Solo emisoras generalistas: noticias, tertulias, cultura y deportes. No se mezclan con las musicales, que están en 📻 Radios. Datos de Radio Browser; la lista se renueva una vez al día. Busca arriba un nombre (por ejemplo “SER” o “Marca”) para encontrar más.</p>':'<p class="note">Solo emisoras musicales, sin noticias, deportes ni tertulias. Datos de Radio Browser, el directorio libre de radios de internet; la lista se renueva una vez al día. Busca arriba un estilo o un nombre (por ejemplo “techno” o “Ibiza”) para encontrar más.</p>';
  view=list;return h}
 function bindRadio(m){
  const list=view;
- m.querySelectorAll('[data-rs]').forEach(b=>b.onclick=()=>{radSub=b.dataset.rs;radQ='';store.set('mm_radSub',radSub);render()});
+ m.querySelectorAll('[data-rs]').forEach(b=>b.onclick=()=>{radQ='';if(radMode==='gen'){radSubG=b.dataset.rs;store.set('mm_radSubG',radSubG)}else{radSub=b.dataset.rs;store.set('mm_radSub',radSub)}render()});
  m.querySelectorAll('[data-rp]').forEach(b=>b.onclick=()=>{if(selMode){const t=list[+b.dataset.rp];sel.has(t.key)?sel.delete(t.key):sel.add(t.key);b.closest('.row').classList.toggle('sel',sel.has(t.key));selUpd();return}queue=list.slice();playAt(+b.dataset.rp)});
- m.querySelectorAll('[data-rf]').forEach(b=>b.onclick=()=>{const r=list[+b.dataset.rf];if(isFavRad(r)){favRad=favRad.filter(x=>x.key!==r.key);toast('Radio quitada')}else{favRad.unshift({...r});toast('Radio guardada en Mis radios')}store.set('mm_favRad',favRad);b.classList.toggle('fav',isFavRad(r));if(radSub==='fav'&&!radQ)render()});
+ m.querySelectorAll('[data-rf]').forEach(b=>b.onclick=()=>{const r=list[+b.dataset.rf];if(isFavRad(r)){favRad=favRad.filter(x=>x.key!==r.key);toast('Radio quitada')}else{favRad.unshift({...r});toast(r.g?'Radio guardada en Mis generalistas':'Radio guardada en Mis radios')}store.set('mm_favRad',favRad);b.classList.toggle('fav',isFavRad(r));if(/fav/.test(radMode==='gen'?radSubG:radSub)&&!radQ)render()});
  if($('rupd'))$('rupd').onclick=()=>loadRadios(true);
  if($('rclr'))$('rclr').onclick=()=>{radQ='';render()}}
 async function radioSearch(q){
  radQ=q;radRes=[];$('m').innerHTML='<div class="sec">Buscando radios…</div>'+'<div class="sk"></div>'.repeat(6);
- const [a,b]=await Promise.allSettled([rbSearch(`name=${encodeURIComponent(q)}&limit=80`),rbSearch(`tag=${encodeURIComponent(norm(q))}&limit=80`)]);
+ const S=radMode==='gen'?rbSearchG:rbSearch;const [a,b]=await Promise.allSettled([S(`name=${encodeURIComponent(q)}&limit=80`),S(`tag=${encodeURIComponent(norm(q))}&limit=80`)]);
  radRes=dedupe([...(a.value||[]),...(b.value||[])]).sort((x,y)=>(y.cc==='ES')-(x.cc==='ES')||y.pop-x.pop).slice(0,120);render()}
 
 
@@ -909,7 +945,7 @@ function applyNP(t,np){
  b.onclick=()=>{const q=((np.artist||'')+' '+np.title).trim();closeFull();setType('song');$('q').value=q;run(q)};
  if('mediaSession' in navigator){try{navigator.mediaSession.metadata=new MediaMetadata({title:np.title,artist:np.artist||t.title,album:t.title,artwork:t.img?[{src:t.img,sizes:'512x512'}]:[]})}catch{}}}
 
-function setType(s){if(selMode)setSel(false);type=s;document.querySelectorAll('#chips button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.s===s))}
+function setType(s){if(selMode)setSel(false);let p=s;if(s==='talk'){radMode='gen';s='radio'}else if(s==='radio')radMode='mus';type=s;document.querySelectorAll('#chips button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.s===p))}
 $('chips').onclick=e=>{const b=e.target.closest('button');if(!b)return;setType(b.dataset.s);if(type==='radio'){radQ='';render();loadRadios(false);return}if(type==='fav'||type==='hist'||!lastQ)render();else run(lastQ)};
 sortBy=store.get('mm_sort','new');document.querySelectorAll('#sort button').forEach(x=>x.setAttribute('aria-pressed',x.dataset.o===sortBy));
 $('sort').onclick=e=>{const b=e.target.closest('button');if(!b)return;sortBy=b.dataset.o;store.set('mm_sort',sortBy);document.querySelectorAll('#sort button').forEach(x=>x.setAttribute('aria-pressed',x===b));shown=50;render(curTitle)};
