@@ -28,6 +28,11 @@ button:active{transform:scale(.96)}
 header{padding:calc(18px + env(safe-area-inset-top)) max(5vw,16px) 6px;max-width:820px;margin:auto}
 h1{background:linear-gradient(180deg,#ffffff 0,#c3c9d0 55%,#8e959e 100%);-webkit-background-clip:text;background-clip:text;color:transparent;font:800 32px/1.05 Archivo,sans-serif;margin:0 0 14px;letter-spacing:-.02em;display:flex;align-items:center;gap:10px}
 h1 svg{width:30px;height:30px}
+.rf{margin-left:auto;width:44px;height:44px;border-radius:50%;display:grid;place-items:center;color:#c3c9d0;border:1px solid #3a4048;background:linear-gradient(180deg,#2a2f36,#1a1d22);transition:transform .15s}
+.rf:active{transform:scale(.94)}.rf svg{width:22px;height:22px}.rf.spin svg{animation:rfs 1s linear infinite}
+@keyframes rfs{to{transform:rotate(360deg)}}
+.tag.nw{background:#e8392f;color:#fff}
+@media (prefers-reduced-motion:reduce){.rf.spin svg{animation:none;opacity:.5}}
 .sb{display:flex;gap:8px}
 .sb input{flex:1;height:50px;border-radius:var(--r);border:1px solid #3a4048;background:linear-gradient(180deg,#24282e,#1a1d22);box-shadow:inset 0 1px 0 rgba(255,255,255,.06);color:var(--ink);font-size:16px;padding:0 16px}
 .sb button{height:50px;padding:0 18px;border-radius:var(--r);background:var(--acc);color:#fff;font-weight:600}
@@ -193,7 +198,7 @@ body.selm .selbar{display:block}
 </head>
 <body>
 <header>
-  <h1><svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="30" fill="#141414"/><circle cx="32" cy="32" r="13" fill="#e8392f"/><circle cx="32" cy="32" r="3.5" fill="#141414"/></svg>Música</h1>
+  <h1><svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="30" fill="#141414"/><circle cx="32" cy="32" r="13" fill="#e8392f"/><circle cx="32" cy="32" r="3.5" fill="#141414"/></svg>Música<button id="rf" class="rf" aria-label="Actualizar y buscar nuevas entradas"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 4v5h-5"/></svg></button></h1>
   <div class="sbw"><form class="sb" id="f" role="search">
     <input id="q" type="search" placeholder="Artista o DJ (añade “en directo” o “sesión”)" aria-label="Buscar música" aria-controls="sugs" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="search">
     <button type="submit">Buscar</button>
@@ -409,7 +414,7 @@ async function run(raw){
  if(type==='fav'||type==='hist')setType(P.t||'all');
  else if(P.t&&type!==P.t){setType(P.t);toast(P.t==='live'?`Busco directos de “${P.q}”`:`Busco sesiones de “${P.q}”`)}
  const q=P.q;curQ=q;
- curArtist=null;lastQ=raw;store.set('mm_last',raw);addHist(raw);errs={};items=[];artists=[];canon='';shown=50;
+ if(raw!==lastQ)newKeys=new Set();curArtist=null;lastQ=raw;store.set('mm_last',raw);addHist(raw);errs={};items=[];artists=[];canon='';shown=50;
  $('m').innerHTML='<div class="sec">Buscando en 5 sitios…</div>'+'<div class="sk"></div>'.repeat(6);
  const r=await resolveArtists(q);artists=r.list;canon=r.canon;
  const jobs=plan(type,q,canon,artists[0]);
@@ -509,11 +514,38 @@ async function openArtist(a,fromFav){
   const o=seen.get(k);t.sc=100-i/10;if(!o){seen.set(k,t)}else{o.yr=o.yr||t.yr;o.dt=o.dt||t.dt}})});
  items=[...seen.values()];items.forEach(t=>t.k='song');await dzDates(items);shown=50;render('Canciones de '+a.name)}
 
+let newKeys=new Set(),rfBusy=false;
+async function refreshAll(){
+ if(rfBusy)return;rfBusy=true;const b=$('rf');b.classList.add('spin');b.disabled=true;
+ const jobs=[];let msg='';
+ try{
+  if(type==='radio'){
+   const before=new Set((radios.es||[]).concat(radios.el||[],radios.wd||[]).map(r=>r.key));
+   await loadRadios(true);
+   if(radQ)await radioSearch(radQ);
+   const after=(radios.es||[]).concat(radios.el||[],radios.wd||[]);
+   const n=before.size?after.filter(r=>!before.has(r.key)).length:0;
+   msg=n?`${n} radios nuevas`:'Radios actualizadas';
+  }else if(type==='fav'||type==='hist'){
+   if(favArt.length){await refreshNews(true);msg=''}else{render();msg=type==='fav'?'Añade artistas a favoritos para ver sus novedades':'Historial al día'}
+  }else if(curArtist){
+   const before=new Set(items.map(t=>t.key));await openArtist(curArtist,artFromFav);
+   newKeys=new Set(items.filter(t=>!before.has(t.key)).map(t=>t.key));render(curTitle);
+   msg=newKeys.size?`${newKeys.size} entradas nuevas`:'No hay entradas nuevas';
+  }else if(lastQ){
+   const before=new Set(items.map(t=>t.key));const sy=scrollY;
+   await run(lastQ);
+   newKeys=before.size?new Set(items.filter(t=>!before.has(t.key)).map(t=>t.key)):new Set();render();scrollTo(0,sy);
+   msg=newKeys.size?`${newKeys.size} entradas nuevas (marcadas “Nuevo”)`:'No hay entradas nuevas';
+  }else msg='Busca algo primero';
+  if(type!=='fav'&&type!=='hist'&&favArt.length)refreshNews(false);
+ }catch(e){msg='No se ha podido actualizar. Revisa la conexión'}
+ rfBusy=false;b.classList.remove('spin');b.disabled=false;if(msg)toast(msg)}
 function rowHTML(t,i){
  const cur=queue[qi]?.key===t.key,canDl=t.s==='ia'||!!t.dl;
  return `<div class="row${cur?' on':''}${sel.has(t.key)?' sel':''}" data-k="${esc(t.key)}"><span class="ck"></span>
   ${t.img?`<img src="${esc(t.img)}" alt="" loading="lazy" onerror="this.replaceWith(Object.assign(document.createElement('div'),{className:'ph'}))">`:'<div class="ph"></div>'}
-  <button style="text-align:left;min-height:44px" data-play="${i}" aria-label="Reproducir ${esc(t.title)}"><div class="t">${esc(t.title)}</div><div class="a"><span class="dur">${t.dur?fmt(t.dur):'--:--'}</span>${t.yr?`<span class="yr">${esc(t.yr)}</span>`:''}${t.up?TAG.up:TAG[t.s]}${esc(t.artist)}</div></button>
+  <button style="text-align:left;min-height:44px" data-play="${i}" aria-label="Reproducir ${esc(t.title)}"><div class="t">${esc(t.title)}</div><div class="a"><span class="dur">${t.dur?fmt(t.dur):'--:--'}</span>${t.yr?`<span class="yr">${esc(t.yr)}</span>`:''}${newKeys.has(t.key)?'<span class="tag nw">Nuevo</span>':''}${t.up?TAG.up:TAG[t.s]}${esc(t.artist)}</div></button>
   <div class="acts">
    <button class="ib${isFav(t)?' fav':''}" data-fav="${i}" aria-label="Favorita">${ICON.heart}</button>
    ${canDl?`<button class="ib" data-dl="${i}" aria-label="Descargar">${ICON.dl}</button>`
@@ -881,6 +913,7 @@ function setType(s){if(selMode)setSel(false);type=s;document.querySelectorAll('#
 $('chips').onclick=e=>{const b=e.target.closest('button');if(!b)return;setType(b.dataset.s);if(type==='radio'){radQ='';render();loadRadios(false);return}if(type==='fav'||type==='hist'||!lastQ)render();else run(lastQ)};
 sortBy=store.get('mm_sort','new');document.querySelectorAll('#sort button').forEach(x=>x.setAttribute('aria-pressed',x.dataset.o===sortBy));
 $('sort').onclick=e=>{const b=e.target.closest('button');if(!b)return;sortBy=b.dataset.o;store.set('mm_sort',sortBy);document.querySelectorAll('#sort button').forEach(x=>x.setAttribute('aria-pressed',x===b));shown=50;render(curTitle)};
+$('rf').onclick=refreshAll;
 $('f').onsubmit=e=>{e.preventDefault();hideSugs();$('q').blur();run($('q').value)};
 
 badge();refreshNews(false);
